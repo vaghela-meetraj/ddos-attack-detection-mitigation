@@ -1,0 +1,33 @@
+{
+    "version": "1.0-kaggle",
+    "model_type": "LightGBM",
+    "threshold": 0.861,
+    "polling_interval_sec": 5,
+    "features": [
+        "pktcount",
+        "bytecount",
+        "dur",
+        "dur_nsec",
+        "tot_dur",
+        "flows",
+        "packetins",
+        "pktperflow",
+        "byteperflow",
+        "pktrate",
+        "Pairflow",
+        "Protocol",
+        "port_no",
+        "tx_bytes",
+        "rx_bytes",
+        "tx_kbps",
+        "rx_kbps",
+        "tot_kbps"
+    ],
+    "metrics": {
+        "fpr": 0.008,
+        "recall": 0.829,
+        "precision": 0.97,
+        "f1": 0.894,
+        "latency_ms": 1.28
+    }
+}

@@ -1,0 +1,78 @@
+# Project-specific exclusions
+docs/PROJECT_JOURNEY.md
+venv/
+.env
+
+# Large datasets and intermediate files
+data/raw/*.csv
+data/processed/*.csv
+data/processed/kaggle/*.csv
+/*.csv
+/*.joblib
+
+# Ignore all model pickles EXCEPT the final champion (if you want to keep the best one online, you can uncomment it)
+artifacts/kaggle/*.pkl
+ml/models/results/*.pkl
+# !artifacts/kaggle/best_model.joblib
+# !artifacts/kaggle/best_model_meta.json
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+#  Usually these files are written by a python script from a template
+#  before PyInstaller builds the exe, so as to inject date/other infos into it.
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# IDE and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

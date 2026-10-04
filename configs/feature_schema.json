@@ -1,0 +1,29 @@
+{
+  "features": [
+    {
+      "name": "packet_count",
+      "type": "int",
+      "description": "Total number of packets in the window"
+    },
+    {
+      "name": "byte_count",
+      "type": "int",
+      "description": "Total bytes in the window"
+    },
+    {
+      "name": "syn_ratio",
+      "type": "float",
+      "description": "Ratio of SYN packets to total packets"
+    },
+    {
+      "name": "asym_flow_ratio",
+      "type": "float",
+      "description": "Ratio of asymmetric flows (flows with no reverse traffic) to total flows"
+    },
+    {
+      "name": "src_ip_entropy",
+      "type": "float",
+      "description": "Shannon entropy of source IP addresses"
+    }
+  ]
+}

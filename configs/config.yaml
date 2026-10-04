@@ -1,0 +1,3 @@
+# Config stub
+ml_pipeline:
+  model: xgboost

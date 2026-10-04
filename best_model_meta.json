@@ -1,0 +1,11 @@
+{
+    "model_name": "decision_tree",
+    "f1_score": 0.9949748743718593,
+    "features": [
+        "packet_count",
+        "byte_count",
+        "syn_ratio",
+        "asym_flow_ratio",
+        "src_ip_entropy"
+    ]
+}

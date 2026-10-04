@@ -1,0 +1,1 @@
+{"threshold": 0.9999766827028524, "features": ["pktcount", "bytecount", "dur", "dur_nsec", "tot_dur", "flows", "packetins", "pktperflow", "byteperflow", "pktrate", "Pairflow", "tx_bytes", "rx_bytes", "tx_kbps", "rx_kbps", "tot_kbps"], "f1_tuned": 0.04340146353772394}

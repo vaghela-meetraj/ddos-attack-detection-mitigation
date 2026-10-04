@@ -1,0 +1,24 @@
+{
+  "features": [
+    {"name": "pktcount", "type": "int"},
+    {"name": "bytecount", "type": "int"},
+    {"name": "dur", "type": "int"},
+    {"name": "dur_nsec", "type": "int"},
+    {"name": "tot_dur", "type": "float"},
+    {"name": "flows", "type": "int"},
+    {"name": "packetins", "type": "int"},
+    {"name": "pktperflow", "type": "int"},
+    {"name": "byteperflow", "type": "int"},
+    {"name": "pktrate", "type": "int"},
+    {"name": "Pairflow", "type": "int"},
+    {"name": "Protocol", "type": "string"},
+    {"name": "port_no", "type": "int"},
+    {"name": "tx_bytes", "type": "int"},
+    {"name": "rx_bytes", "type": "int"},
+    {"name": "tx_kbps", "type": "int"},
+    {"name": "rx_kbps", "type": "float"},
+    {"name": "tot_kbps", "type": "float"}
+  ],
+  "target": "label",
+  "grouping_col": "dt"
+}
