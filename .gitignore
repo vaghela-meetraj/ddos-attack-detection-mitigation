@@ -85,4 +85,4 @@ Thumbs.db
 
 # Mid-sem and temporary snapshots
 mid_sem/
-*_mid_sem_state.json
+*mid_sem*
