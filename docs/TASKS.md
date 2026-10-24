@@ -1,0 +1,9 @@
+- [ ] T1 project skeleton + requirements + config
+- [ ] T2 feature_utils + schema
+- [ ] T3 data generator + validation + report
+- [ ] T4 preprocessing + scenario splits
+- [ ] T5 train scripts (12 algorithms)
+- [ ] T6 evaluation: holdout, imbalanced, noise, latency
+- [ ] T7 compare_models + best model export
+- [ ] T8 inference module + tests
+- [ ] T9 README + Ubuntu setup script

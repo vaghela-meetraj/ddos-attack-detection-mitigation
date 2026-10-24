@@ -1,6 +1,10 @@
 # Project-specific exclusions
 docs/PROJECT_JOURNEY.md
 venv/
+venv*/
+.venv/
+.venv*/
+env/
 .env
 
 # Large datasets and intermediate files
@@ -76,3 +80,9 @@ cover/
 *.swp
 .DS_Store
 Thumbs.db
+*.log
+*.tmp
+
+# Mid-sem and temporary snapshots
+mid_sem/
+*_mid_sem_state.json

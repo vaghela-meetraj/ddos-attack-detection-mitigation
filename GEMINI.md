@@ -1,0 +1,13 @@
+# Agent Rules
+- Project: ML-based DDoS detection for SDN-based IoT. Phase 1 = detection only.
+- Read /docs/*.md before writing any code. FEATURES.md is the source of truth for features.
+- Python 3.9 compatible only (no match statements, no `X | Y` type unions).
+- Pin versions in requirements.txt. Use joblib for model persistence.
+- One script per algorithm; every script must run standalone: `python -m ml.models.train_xxx`
+- All scripts read configs/config.yaml; no hardcoded paths. Fixed random seed = 42.
+- Never split train/test by random rows. Split by scenario/run_id (see ML_PIPELINE.md).
+- Never fit scaler/encoder on test data. Use sklearn Pipelines.
+- Every training script saves: model, metrics JSON, confusion matrix PNG, ROC PNG, feature importance (if available) into artifacts/.
+- Use only features listed in FEATURES.md. No feature may require data Ryu cannot get.
+- Code must be commented, typed, and logged (logging module, not print).
+- After each task: run the code, fix errors, and report results. Do not claim success without running.
