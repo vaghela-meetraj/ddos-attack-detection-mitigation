@@ -157,6 +157,14 @@ def execute_scenario_mininet(scenario: Dict[str, Any], net: Any) -> None:
     h_user1 = net.get("h_user1")
     h_att1 = net.get("h_att1")
 
+    # Synchronize run_id with the Ryu stats collector
+    try:
+        with open("/tmp/sdn_run_id.txt", "w", encoding="utf-8") as f:
+            f.write(run_id)
+        logger.info("Set collector run_id to: %s", run_id)
+    except OSError as err:
+        logger.warning("Could not write /tmp/sdn_run_id.txt: %s", err)
+
     # Start benign sensors and camera in background
     h_sensor1.cmd(f"python3 -m traffic_gen.benign_traffic --role sensor --duration {duration} &")
     h_camera1.cmd(f"python3 -m traffic_gen.benign_traffic --role camera --duration {duration} &")
@@ -181,6 +189,13 @@ def execute_scenario_mininet(scenario: Dict[str, Any], net: Any) -> None:
     else:
         logger.info("Pure benign scenario. Running for full duration (%ds)...", duration)
         time.sleep(duration)
+
+    # Reset collector run_id
+    try:
+        with open("/tmp/sdn_run_id.txt", "w", encoding="utf-8") as f:
+            f.write("none")
+    except OSError:
+        pass
 
     logger.info("Scenario %s complete.", run_id)
 

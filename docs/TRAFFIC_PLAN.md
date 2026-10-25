@@ -1,6 +1,6 @@
 # Phase 1.5 — Mininet IoT Topology & Traffic Generation Plan
 
-## 1. Network Topology Specification (`topology/iot_topology.py`)
+## 1. Network Topology Specification (`topology/topo_iot.py`)
 
 The experimental topology reproduces a typical Smart Home / Industrial IoT edge deployment connected through an OpenFlow 1.3 software switch (`s1` in Mininet) controlled by Ryu.
 
@@ -89,12 +89,14 @@ Each run outputs a separate CSV file in `data/real_mininet/` accompanied by its 
    - Run Mininet and Ryu for 60 seconds with benign traffic only.
    - Verify collector writes expected rows ($\sim 12$ rows per flow at 5s polling interval).
    - Verify non-zero variance in `flows`, `tot_dur`, and `Pairflow`.
-2. **Automated Run Harness (`scripts/run_traffic_matrix.sh` / `.py`)**:
-   - Launches Mininet topology.
-   - Starts Ryu collector with `run_id` argument.
+2. **Automated Run Harness (`traffic_gen/run_traffic_matrix.py`)**:
+   - Launches Mininet topology using `IoTTopology` from `topology/topo_iot.py`.
+   - Synchronizes `run_id` with Ryu collector by writing to `/tmp/sdn_run_id.txt` (resetting to `"none"` upon completion).
    - Begins benign traffic generation at $t = 0$.
    - Triggers attack tools at $t = 30\text{s}$ and terminates attack at $t = 90\text{s}$ (leaving cooldown window).
    - Flags row intervals during attack activity with ground truth `label = 1`.
-3. **Artifact Persistence**:
-   - Saves CSV traces to `data/real_mininet/<run_id>.csv`.
-   - Writes run metadata manifest to `data/real_mininet/manifest_<run_id>.json`.
+3. **Artifact Persistence & Manifest Separation**:
+   - Collector saves CSV traces to `data/real_mininet/<run_id>.csv` with metadata columns `timestamp`, `datapath_id`, `run_id`, `label`, `src_ip`, `dst_ip`.
+   - Collector saves its own poll telemetry to `data/real_mininet/collector_meta_<run_id>.json`.
+   - Orchestrator writes the ground-truth attack manifest to `data/real_mininet/manifest_<run_id>.json` (containing attack time intervals and adversary source IPs).
+   - In the collector CSV, `label` is always `0` at runtime and is ignored; offline evaluation applies labels by matching flow `timestamp` and `src_ip` against the orchestrator's ground-truth `manifest_<run_id>.json`, ensuring benign background traffic during attack intervals is not falsely labelled as attack traffic.
