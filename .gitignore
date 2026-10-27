@@ -6,16 +6,20 @@ venv*/
 .venv*/
 env/
 .env
+.env.*
 
 # Large datasets and intermediate files
 data/raw/*.csv
 data/processed/*.csv
 data/processed/kaggle/*.csv
+data/real_mininet/*.csv
+data/real_mininet/*.json
+!data/real_mininet/.gitkeep
 /*.csv
 /*.joblib
 
 # Ignore all model pickles EXCEPT the final champion (if you want to keep the best one online, you can uncomment it)
-artifacts/kaggle/*.pkl
+*.pkl
 ml/models/results/*.pkl
 # !artifacts/kaggle/best_model.joblib
 # !artifacts/kaggle/best_model_meta.json
@@ -80,9 +84,16 @@ cover/
 *.swp
 .DS_Store
 Thumbs.db
+desktop.ini
 *.log
 *.tmp
+*.bak
+*.orig
 
 # Mid-sem and temporary snapshots
 mid_sem/
 *mid_sem*
+
+# Diagnostic snapshots and testbed run dumps
+*diagnostics*
+*_diagnostics_*
