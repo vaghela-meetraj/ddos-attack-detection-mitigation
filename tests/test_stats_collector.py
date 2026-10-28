@@ -37,6 +37,7 @@ from controller.ryu_apps.stats_collector import (
     KAGGLE_FEATURE_COLUMNS,
     METADATA_COLUMNS,
     StatsFeatureEngine,
+StatsCollectorApp,
     compute_pairflow,
     flow_endpoints,
     flow_signature_5tuple,
@@ -656,3 +657,45 @@ class TestSelftest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestNonIpFlowMatches(unittest.TestCase):
+    """Ensure learned non-IP entries do not capture IPv4 traffic."""
+
+    def test_arp_flow_is_limited_to_arp_ethertype(self):
+        class FakeParser:
+            def OFPMatch(self, **kwargs):
+                return kwargs
+
+            def OFPActionOutput(self, port):
+                return ("output", port)
+
+            def OFPInstructionActions(self, instruction_type, actions):
+                return (instruction_type, actions)
+
+            def OFPFlowMod(self, **kwargs):
+                return kwargs
+
+        dp = NS(
+            id=1,
+            ofproto=NS(OFPP_FLOOD=0xFFFFFFFB, OFPIT_APPLY_ACTIONS=4),
+            ofproto_parser=FakeParser(),
+            sent=[],
+        )
+        dp.send_msg = dp.sent.append
+        app = StatsCollectorApp.__new__(StatsCollectorApp)
+        app.flow_count_per_switch = {}
+        app.MATCH_PORTS = True
+        app.MAX_FLOWS_PER_SWITCH = 2000
+        app.poll_sec = 5
+
+        app._install_flow(
+            dp=dp,
+            in_port=2,
+            out_port=1,
+            eth_pkt=NS(ethertype=0x0806, src="00:00:00:00:00:02", dst="00:00:00:00:00:01"),
+            ip_pkt=None,
+        )
+
+        self.assertEqual(len(dp.sent), 1)
+        self.assertEqual(dp.sent[0]["match"]["eth_type"], 0x0806)
+        self.assertNotIn("ipv4_src", dp.sent[0]["match"])

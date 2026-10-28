@@ -12,11 +12,17 @@ env/
 data/raw/*.csv
 data/processed/*.csv
 data/processed/kaggle/*.csv
-data/real_mininet/*.csv
-data/real_mininet/*.json
+data/real_mininet/*
 !data/real_mininet/.gitkeep
 /*.csv
 /*.joblib
+
+# Archives and backup bundles
+*.tar.gz
+*.tgz
+*.tar
+*.zip
+*.gz
 
 # Ignore all model pickles EXCEPT the final champion (if you want to keep the best one online, you can uncomment it)
 *.pkl

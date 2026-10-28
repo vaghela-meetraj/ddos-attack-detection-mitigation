@@ -9,7 +9,14 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')
 from ml.preprocessing.feature_utils import compute_features
 
 class DDoSDetector:
-    def __init__(self, model_path='best_model.joblib', meta_path='best_model_meta.json'):
+    def __init__(self, model_path='artifacts/kaggle/best_model.joblib', meta_path='artifacts/kaggle/best_model_meta.json'):
+        # Tests and callers may still pass the legacy root-level artifact names.
+        artifact_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'artifacts', 'kaggle'))
+        if not os.path.exists(model_path) and os.path.basename(model_path) == 'best_model.joblib':
+            model_path = os.path.join(artifact_dir, 'best_model.joblib')
+        if not os.path.exists(meta_path) and os.path.basename(meta_path) == 'best_model_meta.json':
+            meta_path = os.path.join(artifact_dir, 'best_model_meta.json')
+
         if not os.path.exists(model_path) or not os.path.exists(meta_path):
             raise FileNotFoundError(f"Model or metadata file not found at {model_path} / {meta_path}")
             

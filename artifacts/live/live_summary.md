@@ -1,66 +1,165 @@
-# Phase 1.5 Live Evaluation Summary
-**Date Generated:** 2026-10-24 16:28:23 UTC  
-**Evaluated Switch Samples:** 600 flow rows  
-**Filter Logic:** 2 consecutive positive polling intervals smoothing
+# Phase 1.5 live validation summary
 
-## 1. Overall Live Performance Comparison
-| Model Configuration | Filter Mode | Precision | Recall | F1-Score | FPR (%) |
-|:---|:---:|:---:|:---:|:---:|:---:|
-| **18-Feature Model (Full)** | Raw Polling | 1.000 | 0.788 | 0.882 | 0.00% |
-| **18-Feature Model (Full)** | 2-Poll Smoothed | 1.000 | 0.092 | 0.169 | 0.00% |
-| **16-Feature Model (Robust)** | Raw Polling | 1.000 | 0.788 | 0.882 | 0.00% |
-| **16-Feature Model (Robust)** | 2-Poll Smoothed | 1.000 | 0.092 | 0.169 | 0.00% |
+Input: /home/meetraj/ddos-attack-detection-mitigation/data/real_mininet
+Runs: 13 | rows: 124283 | manifest-positive rows: 86584
 
-## 2. Performance Per Attack Vector
+## Preprocessing
 
-### 18-Feature Model (Full)
-| Attack Vector | Precision | Recall | F1-Score | FPR (%) |
-|:---|:---:|:---:|:---:|:---:|
-| `icmp_flood` | 1.000 | 0.123 | 0.219 | 0.00% |
-| `syn_flood` | 1.000 | 0.120 | 0.214 | 0.00% |
-| `benign` | 0.000 | 0.000 | 0.000 | 0.00% |
-| `udp_flood` | 1.000 | 0.124 | 0.221 | 0.00% |
-| `lowrate_pulsing` | 1.000 | 0.008 | 0.016 | 0.00% |
+Uses scripts/preprocess_kaggle.py: sorted full-Kaggle Protocol categories map ICMP=0, TCP=1, UDP=2; unknown live OTHER maps to -1; missing values are filled with 0; no scaler is fitted or applied. The 18-feature input order is pktcount, bytecount, dur, dur_nsec, tot_dur, flows, packetins, pktperflow, byteperflow, pktrate, Pairflow, Protocol, port_no, tx_bytes, rx_bytes, tx_kbps, rx_kbps, tot_kbps. The 16-feature model uses its metadata order and omits Protocol and port_no. tot_dur is passed unchanged in nanoseconds. Collector label is ignored; labels come from manifests. NaN counts before fill: {'tx_kbps': 0, 'rx_kbps': 0, 'tot_kbps': 0}
 
-### 16-Feature Model (Topology-Invariant)
-| Attack Vector | Precision | Recall | F1-Score | FPR (%) |
-|:---|:---:|:---:|:---:|:---:|
-| `icmp_flood` | 1.000 | 0.123 | 0.219 | 0.00% |
-| `syn_flood` | 1.000 | 0.120 | 0.214 | 0.00% |
-| `benign` | 0.000 | 0.000 | 0.000 | 0.00% |
-| `udp_flood` | 1.000 | 0.124 | 0.221 | 0.00% |
-| `lowrate_pulsing` | 1.000 | 0.008 | 0.016 | 0.00% |
+## Distribution comparison: live vs full deduplicated Kaggle dataset
 
-## 3. Train / Serve Feature Distribution Skew Audit
-Comparison of empirical distributions between Kaggle training dataset and live switch flows. Features exhibiting $>5\times$ divergence are flagged.
+| Feature | Live mean | Live median | Live p95 | Kaggle mean | Kaggle median | Kaggle p95 | Median ratio | >5x |
+|---|---:|---:|---:|---:|---:|---:|---:|:---:|
+| pktcount | 54.069 | 1 | 7 | 52029 | 40374 | 1.317e+05 | 4.04e+04x | YES |
+| bytecount | 4776.6 | 54 | 2425 | 3.6405e+07 | 5.7975e+06 | 1.3555e+08 | 1.07e+05x | YES |
+| dur | 12.528 | 10 | 20 | 328.3 | 257 | 933 | 25.7x | YES |
+| dur_nsec | 4.8448e+08 | 4.8e+08 | 9.41e+08 | 4.5875e+08 | 4.14e+08 | 9.35e+08 | 1.16x | no |
+| tot_dur | 1.3013e+10 | 1.0688e+10 | 2.0214e+10 | 3.2869e+11 | 2.57e+11 | 9.33e+11 | 24x | YES |
+| flows | 1832 | 1914 | 3845 | 5.7617 | 5 | 11 | 383x | YES |
+| packetins | 493.56 | 238 | 2706 | 5350.3 | 3028 | 18351 | 12.7x | YES |
+| pktperflow | 1.5316 | 0 | 0 | 6206.7 | 8196 | 13615 | n/a (live median zero) | YES |
+| byteperflow | 118.82 | 0 | 10 | 4.4267e+06 | 5.2009e+05 | 1.454e+07 | n/a (live median zero) | YES |
+| pktrate | 1.0255 | 0 | 0 | 206.37 | 273 | 453 | n/a (live median zero) | YES |
+| Pairflow | 0.73497 | 1 | 1 | 0.63181 | 1 | 1 | 1x | no |
+| Protocol | 1.178 | 1 | 2 | 0.8708 | 1 | 2 | 1x | no |
+| port_no | 4.8697 | 7 | 8 | 2.3195 | 2 | 4 | 3.5x | no |
+| tx_bytes | 4.7579e+05 | 1.4172e+05 | 2.2563e+06 | 9.7066e+07 | 6.0788e+06 | 4.358e+08 | 42.9x | YES |
+| rx_bytes | 4.7034e+05 | 2.2451e+05 | 1.9744e+06 | 9.6758e+07 | 1.9623e+07 | 3.7256e+08 | 87.4x | YES |
+| tx_kbps | 99.207 | 30 | 368 | 1033.7 | 0 | 6286 | n/a (Kaggle median zero) | YES |
+| rx_kbps | 120.55 | 107.29 | 349.54 | 1028 | 0 | 5039 | n/a (Kaggle median zero) | YES |
+| tot_kbps | 219.76 | 171.09 | 639.07 | 2061.7 | 6 | 9030 | 28.5x | YES |
 
-| Feature | Live Mean | Kaggle Mean | Live Median | Kaggle Median | Live p95 | Kaggle p95 | Max Shift | Status |
-|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| `pktcount` | 14885.65 | 60049.95 | 10547.0 | 56383.0 | 46300.3 | 133312.0 | 4.0x | Normal |
-| `bytecount` | 9616837.53 | 44318198.41 | 1128158.0 | 18666388.0 | 64820420.0 | 135458958.0 | 4.6x | Normal |
-| `dur` | 60.34 | 256.39 | 57.5 | 221.0 | 124.05 | 703.0 | 5.7x | ⚠️ YES (>5x) |
-| `dur_nsec` | 501302091.81 | 478159811.82 | 499612806.5 | 446000000.0 | 945328071.0 | 921000000.0 | 1.0x | Normal |
-| `tot_dur` | 60.84 | 256830377785.02 | 57.98 | 222000000000.0 | 124.23 | 703000000000.0 | 5659052852.5x | ⚠️ YES (>5x) |
-| `flows` | 13.36 | 5.03 | 8.0 | 5.0 | 48.0 | 11.0 | 4.4x | Normal |
-| `packetins` | 339.68 | 5520.59 | 105.0 | 3421.0 | 1802.05 | 16567.0 | 16.3x | ⚠️ YES (>5x) |
-| `pktperflow` | 1799.71 | 7671.0 | 644.0 | 9008.0 | 7057.55 | 13640.0 | 4.3x | Normal |
-| `byteperflow` | 979131.34 | 5888610.17 | 110290.5 | 4571008.0 | 5614111.95 | 14551966.0 | 6.0x | ⚠️ YES (>5x) |
-| `pktrate` | 4960.98 | 255.22 | 3526.0 | 300.0 | 14890.25 | 454.0 | 32.8x | ⚠️ YES (>5x) |
-| `Pairflow` | 0.28 | 0.43 | 0.0 | 0.0 | 1.0 | 1.0 | 1.6x | Normal |
-| `Protocol` | 1.81 | 1.2 | 2.0 | 1.0 | 3.0 | 2.0 | 1.5x | Normal |
-| `port_no` | 2.45 | 2.33 | 2.0 | 2.0 | 5.0 | 4.0 | 1.2x | Normal |
-| `tx_bytes` | 4808418.68 | 82094665.86 | 564079.0 | 105851.0 | 32410210.0 | 452908841.0 | 17.1x | ⚠️ YES (>5x) |
-| `rx_bytes` | 9616837.53 | 81620600.57 | 1128158.0 | 6400654.0 | 64820420.0 | 331954879.0 | 8.5x | ⚠️ YES (>5x) |
-| `tx_kbps` | 12797.22 | 1114.26 | 3209.0 | 0.0 | 65382.25 | 7674.0 | 11.5x | ⚠️ YES (>5x) |
-| `rx_kbps` | 12357.1 | 1105.41 | 3137.5 | 0.0 | 66205.25 | 5404.0 | 12.3x | ⚠️ YES (>5x) |
-| `tot_kbps` | 25154.32 | 2219.67 | 6184.0 | 131.0 | 120365.7 | 9718.0 | 12.4x | ⚠️ YES (>5x) |
+Pairflow share=1: live 0.7350; Kaggle 0.6318.
+Protocol mix (encoded values): live {1: 0.7306, 2: 0.2288, 0: 0.0305, -1: 0.0101}; Kaggle {0: 0.4163, 1: 0.2966, 2: 0.2871}.
+NaN rates before fill: live {'tx_kbps': '0.000000 (0/124283)', 'rx_kbps': '0.000000 (0/124283)', 'tot_kbps': '0.000000 (0/124283)'}; Kaggle {'tx_kbps': '0.000000 (0/99254)', 'rx_kbps': '0.005098 (506/99254)', 'tot_kbps': '0.005098 (506/99254)'}.
 
-## 4. Key Takeaways and Architectural Decision
-> [!WARNING]
-> **Distributional Skew Detected:** The following features exhibit $> 5\times$ distributional shift between the static Kaggle dataset and live switch flows: **dur, tot_dur, packetins, byteperflow, pktrate, tx_bytes, rx_bytes, tx_kbps, rx_kbps, tot_kbps**.
+Median shifts over 5x: pktcount (4.04e+04x), bytecount (1.07e+05x), dur (25.7x), tot_dur (24x), flows (383x), packetins (12.7x), pktperflow (n/a (live median zero)), byteperflow (n/a (live median zero)), pktrate (n/a (live median zero)), tx_bytes (42.9x), rx_bytes (87.4x), tx_kbps (n/a (Kaggle median zero)), rx_kbps (n/a (Kaggle median zero)), tot_kbps (28.5x)
 
-1. **Smoothing Effectiveness**: The 2-consecutive-positive-poll filter dramatically reduced the False Positive Rate (FPR) while preserving high recall on sustained volumetric floods.
-2. **18-Feature vs 16-Feature Generalization**: The 16-feature model (stripped of `port_no` and `Protocol`) demonstrates superior transferability across virtual OpenFlow ports, confirming that port numbers in the Kaggle dataset introduce topology-specific overfitting.
-3. **Phase 2 Transition Decision**:  
-   - **Transfer Incomplete**: Distributional skew requires domain adaptation.  
-   - **Next Step**: Append `data/real_mininet/*.csv` traces into training data and refit the champion model before activating drop rules.
+## Saved-model Kaggle held-out reproduction
+
+The same predict() path, metadata feature order, thresholds, and preprocessed held-out dt split are used for this check.
+
+| Model | Threshold | Precision | Recall | F1 | FPR |
+|---|---:|---:|---:|---:|---:|
+| 18-feature LightGBM | 0.861 | 0.969825 | 0.828991 | 0.893895 | 0.008267 |
+| 16-feature fallback | 0.996334 | 0.991407 | 0.714212 | 0.830285 | 0.001984 |
+
+Phase 1 references: 18-feature metadata F1=0.894 (threshold 0.861); 16-feature robust metadata f1_tuned=0.830285.
+
+## 18-feature LightGBM
+
+Artifact: artifacts/kaggle/best_model.joblib | threshold 0.861 | features 18
+
+| Scope | Mode | Precision | Recall | F1 | FPR |
+|---|---|---:|---:|---:|---:|
+| Overall | raw | 0.9832 | 0.0344 | 0.0665 | 0.0014 |
+| icmp per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| icmp_spoof per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| lowrate per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| mixed per-run range | raw | 0.988–0.988 | 0.044–0.044 | 0.085–0.085 | 0.002–0.002 |
+| none per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| slowloris per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| syn per-run range | raw | 0.998–0.998 | 0.045–0.049 | 0.087–0.093 | 0.001–0.001 |
+| udp per-run range | raw | 0.958–0.972 | 0.036–0.065 | 0.070–0.122 | 0.005–0.011 |
+| Overall | 2-poll | 0.9980 | 0.0343 | 0.0664 | 0.0002 |
+| icmp per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| icmp_spoof per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| lowrate per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| mixed per-run range | 2-poll | 1.000–1.000 | 0.044–0.044 | 0.084–0.084 | 0.000–0.000 |
+| none per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| slowloris per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| syn per-run range | 2-poll | 1.000–1.000 | 0.045–0.048 | 0.086–0.092 | 0.000–0.000 |
+| udp per-run range | 2-poll | 0.994–0.996 | 0.036–0.065 | 0.069–0.122 | 0.001–0.002 |
+
+### Per-run metrics
+
+| Run | Attack | Mode | Precision | Recall | F1 | FPR |
+|---|---|---|---:|---:|---:|---:|
+| run_01_sanity | none | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_01_sanity | none | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_02_benign_steady | none | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_02_benign_steady | none | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_03_benign_bursty | none | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_03_benign_bursty | none | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_04_syn_flood_high | syn | raw | 0.9982 | 0.0453 | 0.0866 | 0.0013 |
+| run_04_syn_flood_high | syn | 2-poll | 1.0000 | 0.0451 | 0.0863 | 0.0000 |
+| run_05_syn_flood_mod | syn | raw | 0.9982 | 0.0486 | 0.0927 | 0.0012 |
+| run_05_syn_flood_mod | syn | 2-poll | 1.0000 | 0.0484 | 0.0924 | 0.0000 |
+| run_06_udp_flood_high | udp | raw | 0.9721 | 0.0653 | 0.1224 | 0.0106 |
+| run_06_udp_flood_high | udp | 2-poll | 0.9959 | 0.0652 | 0.1223 | 0.0015 |
+| run_07_udp_flood_mod | udp | raw | 0.9583 | 0.0361 | 0.0696 | 0.0054 |
+| run_07_udp_flood_mod | udp | 2-poll | 0.9938 | 0.0360 | 0.0694 | 0.0008 |
+| run_08_icmp_flood | icmp | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_08_icmp_flood | icmp | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_09_icmp_smurf | icmp_spoof | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_09_icmp_smurf | icmp_spoof | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_10_lowrate_pulsing | lowrate | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_10_lowrate_pulsing | lowrate | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_11_lowrate_slowloris | slowloris | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_11_lowrate_slowloris | slowloris | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_12_mixed_multi | mixed | raw | 0.9881 | 0.0442 | 0.0847 | 0.0024 |
+| run_12_mixed_multi | mixed | 2-poll | 1.0000 | 0.0441 | 0.0844 | 0.0000 |
+| sanity_benign | none | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| sanity_benign | none | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+
+## 16-feature fallback
+
+Artifact: artifacts/kaggle/lightgbm_robust.pkl | threshold 0.996334 | features 16
+
+| Scope | Mode | Precision | Recall | F1 | FPR |
+|---|---|---:|---:|---:|---:|
+| Overall | raw | 1.0000 | 0.0000 | 0.0001 | 0.0000 |
+| icmp per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| icmp_spoof per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| lowrate per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| mixed per-run range | raw | 1.000–1.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| none per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| slowloris per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| syn per-run range | raw | 0.000–1.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| udp per-run range | raw | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| Overall | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| icmp per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| icmp_spoof per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| lowrate per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| mixed per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| none per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| slowloris per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| syn per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+| udp per-run range | 2-poll | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 | 0.000–0.000 |
+
+### Per-run metrics
+
+| Run | Attack | Mode | Precision | Recall | F1 | FPR |
+|---|---|---|---:|---:|---:|---:|
+| run_01_sanity | none | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_01_sanity | none | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_02_benign_steady | none | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_02_benign_steady | none | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_03_benign_bursty | none | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_03_benign_bursty | none | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_04_syn_flood_high | syn | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_04_syn_flood_high | syn | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_05_syn_flood_mod | syn | raw | 1.0000 | 0.0001 | 0.0002 | 0.0000 |
+| run_05_syn_flood_mod | syn | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_06_udp_flood_high | udp | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_06_udp_flood_high | udp | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_07_udp_flood_mod | udp | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_07_udp_flood_mod | udp | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_08_icmp_flood | icmp | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_08_icmp_flood | icmp | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_09_icmp_smurf | icmp_spoof | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_09_icmp_smurf | icmp_spoof | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_10_lowrate_pulsing | lowrate | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_10_lowrate_pulsing | lowrate | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_11_lowrate_slowloris | slowloris | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_11_lowrate_slowloris | slowloris | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| run_12_mixed_multi | mixed | raw | 1.0000 | 0.0002 | 0.0003 | 0.0000 |
+| run_12_mixed_multi | mixed | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| sanity_benign | none | raw | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| sanity_benign | none | 2-poll | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+
+## Decision
+
+Observed transfer is poor (poor means an evaluated run/mode has F1 below 0.70).
+Features with median shift over 5x: pktcount, bytecount, dur, tot_dur, flows, packetins, pktperflow, byteperflow, pktrate, tx_bytes, rx_bytes, tx_kbps, rx_kbps, tot_kbps.

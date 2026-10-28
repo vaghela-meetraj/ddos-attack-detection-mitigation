@@ -704,13 +704,9 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
 
         # Skip priority-0 (table-miss) entries in FlowStats rows and in `flows` count
         flows = [s for s in all_stats if getattr(s, "priority", 1) > 0]
-        self.flow_count_per_switch[dpid] = len(flows)
         for flow in flows[:5]:
-            logger.info(
-                "DPID %s FlowStats match sample: %r",
-                dpid,
-                getattr(flow, "match", None),
-            )
+            logger.info("DPID %s FlowStats match sample: %r", dpid, flow.match)
+        self.flow_count_per_switch[dpid] = len(flows)
 
         # Read run_id fresh each poll from /tmp/sdn_run_id.txt
         run_id: str = read_run_id()
@@ -762,12 +758,8 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
         )
         dpid: int = dp.id
         self.mac_to_port.setdefault(dpid, {})
-        src_mac = None
-        dst_mac = None
-        src_ip = None
-        dst_ip = None
-        proto = None
-        out_port = ofp.OFPP_FLOOD
+        eth_src = eth_dst = ip_src = ip_dst = proto = None
+        chosen_out_port = None
         flow_installed = False
 
         try:
@@ -777,15 +769,18 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
             tcp_pkt = pkt.get_protocol(tcp.tcp) if tcp else None
             udp_pkt = pkt.get_protocol(udp.udp) if udp else None
 
+            eth_src = eth_pkt.src
+            eth_dst = eth_pkt.dst
+            ip_src = ip_pkt.src if ip_pkt else None
+            ip_dst = ip_pkt.dst if ip_pkt else None
+            proto = ip_pkt.proto if ip_pkt else None
             src_mac: str = eth_pkt.src
             dst_mac: str = eth_pkt.dst
-            src_ip = ip_pkt.src if ip_pkt is not None else None
-            dst_ip = ip_pkt.dst if ip_pkt is not None else None
-            proto = ip_pkt.proto if ip_pkt is not None else None
 
             # Learn source MAC -> ingress port
             self.mac_to_port[dpid][src_mac] = in_port
             out_port: int = self.mac_to_port[dpid].get(dst_mac, ofp.OFPP_FLOOD)
+            chosen_out_port = out_port
 
             actions = [parser.OFPActionOutput(out_port)]
 
@@ -815,12 +810,9 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
             )
         except Exception:
             logger.exception(
-                "PacketIn processing failed (dpid=%s in_port=%s eth_src=%s eth_dst=%s ip_src=%s ip_dst=%s proto=%s)",
-                dpid, in_port, src_mac, dst_mac, src_ip, dst_ip, proto,
+                "PacketIn processing failed (dpid=%s, in_port=%s)", dpid, in_port
             )
             # Fallback flood
-            out_port = ofp.OFPP_FLOOD
-            flow_installed = False
             actions = [parser.OFPActionOutput(ofp.OFPP_FLOOD)]
             dp.send_msg(
                 parser.OFPPacketOut(
@@ -831,11 +823,11 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
                     data=msg.data,
                 )
             )
-        logger.info(
-            "PacketIn dpid=%s in_port=%s eth_src=%s eth_dst=%s ip_src=%s ip_dst=%s proto=%s chosen_out_port=%s flow_installed=%s",
-            dpid, in_port, src_mac, dst_mac, src_ip, dst_ip, proto, out_port,
-            flow_installed,
-        )
+        finally:
+            logger.info(
+                "PacketIn dpid=%s in_port=%s eth_src=%s eth_dst=%s ip_src=%s ip_dst=%s proto=%s out_port=%s flow_installed=%s",
+                dpid, in_port, eth_src, eth_dst, ip_src, ip_dst, proto, chosen_out_port, flow_installed,
+            )
 
     def _install_flow(
         self,
@@ -847,7 +839,7 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
         tcp_pkt: Any = None,
         udp_pkt: Any = None,
     ) -> None:
-        """Install a proactive forwarding flow.
+        """Install a flow for the observed packet direction.
 
         1. In packet_in_handler, install IPv4 flows with eth_type=0x0800, ipv4_src,
            ipv4_dst, ip_proto, and tcp/udp ports when MATCH_PORTS is True (default True).
@@ -887,6 +879,7 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
             # Non-IP: L2 match
             match = parser.OFPMatch(
                 in_port=in_port,
+                eth_type=eth_pkt.ethertype,
                 eth_src=eth_pkt.src,
                 eth_dst=eth_pkt.dst,
             )
