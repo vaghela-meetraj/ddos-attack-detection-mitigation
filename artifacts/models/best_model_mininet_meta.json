@@ -1,0 +1,32 @@
+{
+  "model_name": "LightGBM",
+  "features": [
+    "pktcount",
+    "bytecount",
+    "dur",
+    "dur_nsec",
+    "tot_dur",
+    "flows",
+    "packetins",
+    "pktperflow",
+    "byteperflow",
+    "pktrate",
+    "Pairflow",
+    "Protocol",
+    "port_no",
+    "tx_bytes",
+    "rx_bytes",
+    "tx_kbps",
+    "rx_kbps",
+    "tot_kbps"
+  ],
+  "threshold": 0.5,
+  "full_f1": 0.8777694065967744,
+  "full_recall": 0.7938995657396286,
+  "full_precision": 0.9814529255546989,
+  "full_fpr": 0.03445714740444043,
+  "latency_ms": 0.5617,
+  "train_time_sec": 0.126,
+  "model_size_kb": 338.26,
+  "created_at": "2026-10-29T16:13:23Z"
+}

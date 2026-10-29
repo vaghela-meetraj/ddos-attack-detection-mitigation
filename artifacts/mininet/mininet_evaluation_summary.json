@@ -1,0 +1,298 @@
+{
+  "LightGBM": {
+    "model_path": "C:\\Users\\Meetraj\\Desktop\\ddos python\\artifacts/mininet\\lightgbm.joblib",
+    "model_size_kb": 338.26,
+    "train_time_sec": 0.126,
+    "latency_ms": 0.5617,
+    "validation_metrics": {
+      "accuracy": 0.6995562215434269,
+      "precision": 0.9983598284128186,
+      "recall": 0.6034469610310379,
+      "f1": 0.7522220637863016,
+      "fpr": 0.003067484662576687,
+      "fnr": 0.3965530389689621,
+      "roc_auc": 0.9883947918926086,
+      "pr_auc": 0.9953657837562248,
+      "tp": 7913,
+      "fp": 13,
+      "tn": 4225,
+      "fn": 5200
+    },
+    "test_unseen_metrics": {
+      "accuracy": 0.7246402593295382,
+      "precision": 0.9125289076316148,
+      "recall": 0.5147922182571659,
+      "f1": 0.6582439957804872,
+      "fpr": 0.05242346418817007,
+      "fnr": 0.48520778174283413,
+      "roc_auc": 0.9447717950111655,
+      "pr_auc": 0.9288815135489856,
+      "tp": 13416,
+      "fp": 1286,
+      "tn": 23245,
+      "fn": 12645
+    },
+    "full_live_metrics": {
+      "accuracy": 0.8459644520972297,
+      "precision": 0.9814529255546989,
+      "recall": 0.7938995657396286,
+      "f1": 0.8777694065967744,
+      "fpr": 0.03445714740444043,
+      "fnr": 0.20610043426037142,
+      "roc_auc": 0.9751219148360103,
+      "pr_auc": 0.9864955811036034,
+      "tp": 68739,
+      "fp": 1299,
+      "tn": 36400,
+      "fn": 17845
+    },
+    "per_run_breakdown": {
+      "run_01_sanity": {
+        "f1": 0.0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "fpr": 0.0
+      },
+      "run_02_benign_steady": {
+        "f1": 0.0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "fpr": 0.0
+      },
+      "run_04_syn_flood_high": {
+        "f1": 1.0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_05_syn_flood_mod": {
+        "f1": 1.0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_06_udp_flood_high": {
+        "f1": 1.0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_07_udp_flood_mod": {
+        "f1": 1.0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_03_benign_bursty": {
+        "f1": 0.0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "fpr": 0.0
+      },
+      "run_12_mixed_multi": {
+        "f1": 0.7522,
+        "recall": 0.6034,
+        "precision": 0.9984,
+        "fpr": 0.0045
+      },
+      "run_08_icmp_flood": {
+        "f1": 0.8235,
+        "recall": 0.875,
+        "precision": 0.7778,
+        "fpr": 0.0011
+      },
+      "run_09_icmp_smurf": {
+        "f1": 0.8333,
+        "recall": 0.8333,
+        "precision": 0.8333,
+        "fpr": 0.0004
+      },
+      "run_10_lowrate_pulsing": {
+        "f1": 0.6935,
+        "recall": 0.5308,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_11_lowrate_slowloris": {
+        "f1": 0.6391,
+        "recall": 0.5054,
+        "precision": 0.8691,
+        "fpr": 0.1183
+      },
+      "sanity_benign": {
+        "f1": 0.0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "fpr": 0.0
+      }
+    },
+    "feature_importances": {
+      "pktcount": 0.1263,
+      "bytecount": 0.125,
+      "tot_dur": 0.1123,
+      "flows": 0.0993,
+      "dur": 0.0793,
+      "packetins": 0.0697,
+      "rx_bytes": 0.0697,
+      "Protocol": 0.048,
+      "tx_bytes": 0.048,
+      "tx_kbps": 0.048,
+      "port_no": 0.043,
+      "Pairflow": 0.0383,
+      "dur_nsec": 0.0267,
+      "pktrate": 0.022,
+      "byteperflow": 0.0143,
+      "tot_kbps": 0.0137,
+      "rx_kbps": 0.0127,
+      "pktperflow": 0.0037
+    }
+  },
+  "Random Forest": {
+    "model_path": "C:\\Users\\Meetraj\\Desktop\\ddos python\\artifacts/mininet\\random_forest.joblib",
+    "model_size_kb": 964.34,
+    "train_time_sec": 0.377,
+    "latency_ms": 14.3487,
+    "validation_metrics": {
+      "accuracy": 0.6853207307936142,
+      "precision": 1.0,
+      "recall": 0.5836193090825897,
+      "f1": 0.7370702109216989,
+      "fpr": 0.0,
+      "fnr": 0.4163806909174102,
+      "roc_auc": 0.9983519303493533,
+      "pr_auc": 0.999406125945427,
+      "tp": 7653,
+      "fp": 0,
+      "tn": 4238,
+      "fn": 5460
+    },
+    "test_unseen_metrics": {
+      "accuracy": 0.7284353257432005,
+      "precision": 0.9215243568691844,
+      "recall": 0.51682590844557,
+      "f1": 0.6622415615704206,
+      "fpr": 0.04675716440422323,
+      "fnr": 0.48317409155443,
+      "roc_auc": 0.9633313713040688,
+      "pr_auc": 0.9533407297137032,
+      "tp": 13469,
+      "fp": 1147,
+      "tn": 23384,
+      "fn": 12592
+    },
+    "full_live_metrics": {
+      "accuracy": 0.8455138675442337,
+      "precision": 0.983524684270953,
+      "recall": 0.7915088238011642,
+      "f1": 0.8771310090615881,
+      "fpr": 0.030451736120321492,
+      "fnr": 0.2084911761988358,
+      "roc_auc": 0.9901413620564946,
+      "pr_auc": 0.9952370819189023,
+      "tp": 68532,
+      "fp": 1148,
+      "tn": 36551,
+      "fn": 18052
+    },
+    "per_run_breakdown": {
+      "run_01_sanity": {
+        "f1": 0.0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "fpr": 0.0
+      },
+      "run_02_benign_steady": {
+        "f1": 0.0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "fpr": 0.0
+      },
+      "run_04_syn_flood_high": {
+        "f1": 1.0,
+        "recall": 1.0,
+        "precision": 0.9999,
+        "fpr": 0.0013
+      },
+      "run_05_syn_flood_mod": {
+        "f1": 1.0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_06_udp_flood_high": {
+        "f1": 1.0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_07_udp_flood_mod": {
+        "f1": 1.0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_03_benign_bursty": {
+        "f1": 0.0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "fpr": 0.0
+      },
+      "run_12_mixed_multi": {
+        "f1": 0.7371,
+        "recall": 0.5836,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_08_icmp_flood": {
+        "f1": 0.8837,
+        "recall": 0.7917,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_09_icmp_smurf": {
+        "f1": 0.6667,
+        "recall": 0.5,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_10_lowrate_pulsing": {
+        "f1": 0.6939,
+        "recall": 0.5313,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_11_lowrate_slowloris": {
+        "f1": 0.645,
+        "recall": 0.5085,
+        "precision": 0.8817,
+        "fpr": 0.1061
+      },
+      "sanity_benign": {
+        "f1": 0.0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "fpr": 0.0
+      }
+    },
+    "feature_importances": {
+      "bytecount": 0.2598,
+      "byteperflow": 0.2213,
+      "pktcount": 0.1579,
+      "flows": 0.1358,
+      "Protocol": 0.056,
+      "port_no": 0.0331,
+      "rx_bytes": 0.0276,
+      "tot_kbps": 0.0262,
+      "tot_dur": 0.0141,
+      "dur": 0.0134,
+      "tx_bytes": 0.0129,
+      "packetins": 0.012,
+      "rx_kbps": 0.0111,
+      "tx_kbps": 0.0111,
+      "Pairflow": 0.0052,
+      "pktrate": 0.0014,
+      "dur_nsec": 0.0007,
+      "pktperflow": 0.0004
+    }
+  }
+}

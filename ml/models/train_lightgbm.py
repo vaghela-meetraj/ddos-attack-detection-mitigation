@@ -1,86 +1,127 @@
+#!/usr/bin/env python3
+"""
+LightGBM training script for DDoS detection.
+Supports both Kaggle benchmark and real Mininet SDN datasets.
+Python 3.9 compatible.
+"""
+
 import argparse
-import pandas as pd
-import numpy as np
-from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
-import joblib
+import json
+import logging
 import os
-import warnings
-warnings.filterwarnings('ignore')
+import sys
+import time
+from typing import Any, Dict, List, Optional
 
-parser = argparse.ArgumentParser()
-parser.add_argument('--dataset', type=str, default='synthetic', choices=['synthetic', 'kaggle'])
-args = parser.parse_args()
-
-dataset = args.dataset
-
-if dataset == 'synthetic':
-    train_df = pd.read_csv('data/processed/train.csv')
-    test_df = pd.read_csv('data/processed/test.csv')
-    unseen_df = pd.read_csv('data/processed/test_unseen.csv')
-    features = ['packet_count', 'byte_count', 'syn_ratio', 'asym_flow_ratio', 'src_ip_entropy']
-    out_dir = 'ml/models/results'
-else:
-    train_df = pd.read_csv('data/processed/kaggle/train.csv')
-    test_df = pd.read_csv('data/processed/kaggle/test.csv')
-    unseen_df = pd.read_csv('data/processed/kaggle/val.csv')
-    import json
-    with open('configs/feature_schema_kaggle.json', 'r') as f:
-        schema = json.load(f)
-        features = [col['name'] for col in schema['features']]
-    out_dir = 'artifacts/kaggle'
-
-os.makedirs(out_dir, exist_ok=True)
-
-X_train = train_df[features]
-y_train = train_df['label']
-X_test = test_df[features]
-y_test = test_df['label']
-X_unseen = unseen_df[features]
-y_unseen = unseen_df['label']
-
+import joblib
+import numpy as np
+import pandas as pd
+import yaml
 from lightgbm import LGBMClassifier
-model = LGBMClassifier()
-param_grid = {'n_estimators': [50, 100, 200], 'learning_rate': [0.01, 0.1, 0.2], 'max_depth': [-1, 5, 10]}
 
-if 'lightgbm' == 'isolation_forest':
-    X_train_benign = X_train[y_train == 0]
-    best_f1 = -1
-    best_model = None
-    for n_est in [50, 100, 200]:
-        for contam in [0.01, 0.05, 0.1]:
-            m = model(n_estimators=n_est, contamination=contam, random_state=42)
-            m.fit(X_train_benign)
-            preds = m.predict(X_test)
-            preds = np.where(preds == 1, 0, 1)
-            score = f1_score(y_test, preds, zero_division=0)
-            if score > best_f1:
-                best_f1 = score
-                best_model = m
-else:
-    tscv = TimeSeriesSplit(n_splits=3)
-    search = RandomizedSearchCV(model, param_distributions=param_grid, n_iter=10, cv=tscv, scoring='f1', n_jobs=-1, random_state=42)
-    search.fit(X_train, y_train)
-    best_model = search.best_estimator_
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
-if 'lightgbm' == 'isolation_forest':
-    y_pred = best_model.predict(X_test)
-    y_pred = np.where(y_pred == 1, 0, 1)
-    y_pred_unseen = best_model.predict(X_unseen)
-    y_pred_unseen = np.where(y_pred_unseen == 1, 0, 1)
-else:
-    y_pred = best_model.predict(X_test)
-    y_pred_unseen = best_model.predict(X_unseen)
+from ml.common.metrics import (
+    compute_classification_metrics,
+    measure_inference_latency,
+    plot_confusion_matrix,
+    plot_roc_curve,
+)
+from scripts.phase15_common import load_features
 
-acc = accuracy_score(y_test, y_pred)
-f1 = f1_score(y_test, y_pred, zero_division=0)
-prec = precision_score(y_test, y_pred, zero_division=0)
-rec = recall_score(y_test, y_pred, zero_division=0)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] [TrainLightGBM] %(message)s"
+)
+logger = logging.getLogger("TrainLightGBM")
 
-acc_unseen = accuracy_score(y_unseen, y_pred_unseen)
-f1_unseen = f1_score(y_unseen, y_pred_unseen, zero_division=0)
 
-joblib.dump(best_model, f'{out_dir}/lightgbm.pkl')
+def load_config() -> Dict[str, Any]:
+    with open(os.path.join(ROOT, "configs/config.yaml"), "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
 
-with open(f'{out_dir}/lightgbm_metrics.csv', 'w') as f:
-    f.write(f"'lightgbm',{acc},{f1},{prec},{rec},{acc_unseen},{f1_unseen}\n")
+
+def main():
+    parser = argparse.ArgumentParser(description="Train LightGBM for DDoS detection")
+    parser.add_argument("--dataset", type=str, default="mininet", choices=["mininet", "kaggle", "synthetic"])
+    args = parser.parse_args()
+
+    config = load_config()
+    seed = config.get("random_seed", 42)
+
+    if args.dataset == "mininet":
+        data_dir = os.path.join(ROOT, config["paths"]["processed_mininet_dir"])
+        out_dir = os.path.join(ROOT, config["paths"]["artifacts_dir"])
+        features = load_features(ROOT)
+    elif args.dataset == "kaggle":
+        data_dir = os.path.join(ROOT, "data/processed/kaggle")
+        out_dir = os.path.join(ROOT, config["paths"]["artifacts_kaggle_dir"])
+        features = load_features(ROOT)
+    else:
+        data_dir = os.path.join(ROOT, "data/processed")
+        out_dir = os.path.join(ROOT, "ml/models/results")
+        features = ["packet_count", "byte_count", "syn_ratio", "asym_flow_ratio", "src_ip_entropy"]
+
+    os.makedirs(out_dir, exist_ok=True)
+
+    train_path = os.path.join(data_dir, "train.csv")
+    test_path = os.path.join(data_dir, "test_unseen.csv" if args.dataset == "mininet" else "test.csv")
+
+    logger.info("Loading training data from %s", train_path)
+    train_df = pd.read_csv(train_path)
+    test_df = pd.read_csv(test_path)
+
+    X_train = train_df[features].astype(float).values
+    y_train = train_df["label"].astype(int).values
+    X_test = test_df[features].astype(float).values
+    y_test = test_df["label"].astype(int).values
+
+    cfg = config.get("models", {}).get("lightgbm", {})
+    model = LGBMClassifier(
+        n_estimators=cfg.get("n_estimators", 100),
+        learning_rate=cfg.get("learning_rate", 0.05),
+        max_depth=cfg.get("max_depth", 8),
+        num_leaves=cfg.get("num_leaves", 31),
+        random_state=seed,
+        verbose=-1,
+    )
+
+    t0 = time.perf_counter()
+    model.fit(X_train, y_train)
+    train_time = round(time.perf_counter() - t0, 3)
+    logger.info("Training finished in %.3f seconds", train_time)
+
+    latency_ms = measure_inference_latency(model, X_test[:100])
+    logger.info("Inference latency: %.4f ms per sample", latency_ms)
+
+    test_proba = model.predict_proba(X_test)[:, 1]
+    test_pred = (test_proba >= 0.5).astype(int)
+    metrics = compute_classification_metrics(y_test, test_pred, test_proba)
+    metrics["train_time_sec"] = train_time
+    metrics["latency_ms"] = latency_ms
+
+    logger.info("Test Metrics: F1=%.4f, Precision=%.4f, Recall=%.4f, FPR=%.4f",
+                metrics["f1"], metrics["precision"], metrics["recall"], metrics["fpr"])
+
+    # Persist model
+    model_path = os.path.join(out_dir, "lightgbm.joblib")
+    joblib.dump(model, model_path)
+    logger.info("Model saved to %s", model_path)
+
+    # Save metrics JSON
+    metrics_path = os.path.join(out_dir, "lightgbm_metrics.json")
+    with open(metrics_path, "w", encoding="utf-8") as f:
+        json.dump(metrics, f, indent=2)
+
+    # Save plots
+    cm_path = os.path.join(out_dir, "confusion_matrix_lightgbm.png")
+    roc_path = os.path.join(out_dir, "roc_lightgbm.png")
+    plot_confusion_matrix(y_test, test_pred, cm_path, title="LightGBM Confusion Matrix")
+    plot_roc_curve(y_test, test_proba, roc_path, title="LightGBM ROC Curve")
+    logger.info("Artifacts saved in %s", out_dir)
+
+
+if __name__ == "__main__":
+    main()

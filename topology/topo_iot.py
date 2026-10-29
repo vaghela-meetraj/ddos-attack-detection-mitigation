@@ -23,6 +23,7 @@ logger = logging.getLogger("IoTTopology")
 # Fallback base class if Mininet is not installed (e.g., in Windows dev/test environments)
 try:
     from mininet.topo import Topo
+    from mininet.cli import CLI
     MININET_AVAILABLE = True
 except ImportError:
     MININET_AVAILABLE = False
@@ -52,6 +53,10 @@ except ImportError:
 
         def links(self) -> List[Dict[str, Any]]:
             return self._links
+
+    class CLI:  # type: ignore
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
 
 
 class IoTTopology(Topo):
@@ -119,6 +124,146 @@ class IoTTopology(Topo):
 topos = {"iot_topo": (lambda: IoTTopology())}
 
 
+class IoTCLI(CLI):
+    """
+    Enhanced Mininet CLI for IoT Edge testbed with automated ML defense inspection.
+    Provides check, ping, attack, and status commands.
+    """
+    prompt = "mininet> "
+
+    def do_check(self, line: str) -> None:
+        """Verify reachability and SDN defense status for a host.
+        Usage: check <hostname> [target]  (e.g., 'check h_sensor1' or 'check h_att1')
+               check                      (checks h_sensor1 and h_att1)
+        """
+        args = line.strip().split()
+        if not args:
+            hosts_to_check = ["h_sensor1", "h_att1"]
+        else:
+            hosts_to_check = [args[0]]
+
+        target_name = args[1] if len(args) > 1 else "h_server"
+        target_node = self.mn.get(target_name)
+        if not target_node:
+            print(f"Error: Target '{target_name}' not found in topology.")
+            return
+
+        target_ip = target_node.IP()
+
+        for hname in hosts_to_check:
+            node = self.mn.get(hname)
+            if not node:
+                print(f"Error: Host '{hname}' not found.")
+                continue
+
+            host_ip = node.IP()
+            print(f"\n[Test] Host: {hname} ({host_ip}) -> Target: {target_name} ({target_ip})")
+
+            # Run 3 pings with 1s timeout
+            ping_out = node.cmd(f"ping -c 3 -W 1 {target_ip}").strip()
+            print(ping_out)
+
+            # Query switch s1 flow table directly for active DROP rules
+            s1 = self.mn.get("s1")
+            flow_dump = s1.cmd("ovs-ofctl dump-flows s1 -O OpenFlow13") if s1 else ""
+            is_blocked = (f"nw_src={host_ip}" in flow_dump and "actions=drop" in flow_dump)
+
+            if is_blocked:
+                print(f"Defense Status: FLAGGED (DDoS Attack)")
+                print(f"Mitigation: OpenFlow DROP rule active on switch s1 (traffic blocked at line rate)\n")
+            else:
+                if "0% packet loss" in ping_out:
+                    print(f"Defense Status: ALLOWED (Normal Traffic)")
+                    print(f"Mitigation: None (legitimate communication path active)\n")
+                else:
+                    print(f"Defense Status: UNREACHABLE (packet loss, not dropped by ML)\n")
+
+    def do_ping(self, line: str) -> None:
+        """Alias for check: ping target and show ML defense status.
+        Usage: ping <hostname> [target] (e.g. 'ping h_sensor1')
+        """
+        if not line.strip():
+            print("Usage: ping <hostname> [target] (e.g. 'ping h_sensor1')")
+            return
+        self.do_check(line)
+
+    def do_attack(self, line: str) -> None:
+        """Simulate DDoS attacks (SYN, UDP, ICMP, or all) and verify detection.
+        Usage: attack syn      (TCP SYN flood from h_att1 to h_server :80)
+               attack udp      (UDP flood from h_att2 to h_server :1883)
+               attack icmp     (ICMP flood from h_att3 to h_server)
+               attack all      (Runs all three attacks sequentially)
+               attack [host]   (Custom attacker host, e.g. 'attack h_att1')
+        """
+        arg = line.strip().lower()
+        if arg in ("", "syn", "h_att1"):
+            tasks = [("h_att1", "TCP SYN Flood", "hping3 -S -p 80 -i u1000 -c 5000")]
+        elif arg in ("udp", "h_att2"):
+            tasks = [("h_att2", "UDP Flood", "hping3 --udp -p 1883 -i u1000 -c 5000")]
+        elif arg in ("icmp", "ping", "h_att3"):
+            tasks = [("h_att3", "ICMP Flood", "hping3 --icmp -i u1000 -c 5000")]
+        elif arg == "all":
+            tasks = [
+                ("h_att1", "TCP SYN Flood", "hping3 -S -p 80 -i u1000 -c 5000"),
+                ("h_att2", "UDP Flood", "hping3 --udp -p 1883 -i u1000 -c 5000"),
+                ("h_att3", "ICMP Flood", "hping3 --icmp -i u1000 -c 5000"),
+            ]
+        else:
+            tasks = [(arg, "Custom Flood", "hping3 -S -p 80 -i u1000 -c 5000")]
+
+        target_node = self.mn.get("h_server")
+        target_ip = target_node.IP() if target_node else "10.0.0.100"
+
+        for attacker_name, attack_name, cmd_prefix in tasks:
+            att_node = self.mn.get(attacker_name)
+            if not att_node:
+                print(f"Error: Node '{attacker_name}' not found.")
+                continue
+
+            att_ip = att_node.IP()
+            print(f"\n[Attack] Dispatching {attack_name}: {attacker_name} ({att_ip}) -> h_server ({target_ip})")
+            print(f"Rate: 1,000 pkts/s, Volume: 5,000 pkts, Command: {cmd_prefix} {target_ip}")
+
+            att_node.cmd(f"{cmd_prefix} {target_ip} 2>&1")
+            print("Traffic sent. Waiting 5s for SDN polling cycle...")
+            import time
+            time.sleep(5)
+
+            # Check status
+            self.do_check(f"{attacker_name} h_server")
+
+    def do_status(self, _line: str) -> None:
+        """Display security status table for all network hosts."""
+        s1 = self.mn.get("s1")
+        flow_dump = s1.cmd("ovs-ofctl dump-flows s1 -O OpenFlow13") if s1 else ""
+
+        print(f"\n{'Host':<12} {'IP Address':<16} {'Role':<18} {'Defense Status'}")
+        roles = {
+            "h_sensor1": "IoT Sensor",
+            "h_sensor2": "IoT Sensor",
+            "h_sensor3": "IoT Sensor",
+            "h_sensor4": "IoT Sensor",
+            "h_camera1": "Video Streamer",
+            "h_user1": "Home User",
+            "h_server": "Edge Gateway",
+            "h_att1": "Attacker Bot 1",
+            "h_att2": "Attacker Bot 2",
+            "h_att3": "Attacker Bot 3",
+        }
+        for h in self.mn.hosts:
+            ip = h.IP()
+            role = roles.get(h.name, "Host")
+            is_blocked = (f"nw_src={ip}" in flow_dump and "actions=drop" in flow_dump)
+            if ip == "10.0.0.100":
+                status = "PROTECTED GATEWAY"
+            elif is_blocked:
+                status = "BLOCKED (DROP RULE ACTIVE)"
+            else:
+                status = "ALLOWED (NORMAL)"
+            print(f"{h.name:<12} {ip:<16} {role:<18} {status}")
+        print()
+
+
 def run_standalone_test() -> None:
     """Run an interactive Mininet session if executed directly on Linux."""
     if not MININET_AVAILABLE:
@@ -131,7 +276,6 @@ def run_standalone_test() -> None:
     from mininet.net import Mininet
     from mininet.node import RemoteController, OVSSwitch
     from mininet.link import TCLink
-    from mininet.cli import CLI
 
     topo = IoTTopology()
     net = Mininet(
@@ -144,9 +288,18 @@ def run_standalone_test() -> None:
 
     logger.info("Starting Mininet network with RemoteController at 127.0.0.1:6653...")
     net.start()
-    logger.info("Network is active. Testing pingAll...")
+    logger.info("Network active. Verifying baseline reachability...")
     net.pingAll()
-    CLI(net)
+
+    print("\nAvailable commands:")
+    print("  attack syn       Launch TCP SYN flood from h_att1 (port 80)")
+    print("  attack udp       Launch UDP flood from h_att2 (port 1883)")
+    print("  attack icmp      Launch ICMP ping flood from h_att3")
+    print("  attack all       Execute all three attacks sequentially")
+    print("  check <host>     Verify connectivity and defense classification")
+    print("  status           Display network security table\n")
+
+    IoTCLI(net)
     net.stop()
 
 

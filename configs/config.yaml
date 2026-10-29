@@ -1,3 +1,39 @@
-# Config stub
-ml_pipeline:
-  model: xgboost
+# Configuration for ML-based DDoS Detection
+random_seed: 42
+
+paths:
+  raw_mininet_dir: "data/real_mininet"
+  processed_mininet_dir: "data/processed/mininet"
+  feature_schema: "configs/feature_schema_kaggle.json"
+  artifacts_dir: "artifacts/mininet"
+  artifacts_kaggle_dir: "artifacts/kaggle"
+
+split:
+  train_runs:
+    - "run_01_sanity"
+    - "run_02_benign_steady"
+    - "run_04_syn_flood_high"
+    - "run_05_syn_flood_mod"
+    - "run_06_udp_flood_high"
+    - "run_07_udp_flood_mod"
+  val_runs:
+    - "run_03_benign_bursty"
+    - "run_12_mixed_multi"
+  test_unseen_runs:
+    - "run_08_icmp_flood"
+    - "run_09_icmp_smurf"
+    - "run_10_lowrate_pulsing"
+    - "run_11_lowrate_slowloris"
+    - "sanity_benign"
+
+models:
+  lightgbm:
+    n_estimators: 100
+    learning_rate: 0.05
+    max_depth: 8
+    num_leaves: 31
+    random_state: 42
+  random_forest:
+    n_estimators: 100
+    max_depth: 12
+    random_state: 42
