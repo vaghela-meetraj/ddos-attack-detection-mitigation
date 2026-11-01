@@ -247,14 +247,3 @@ The test suite validates data schemas, feature extraction calculations, OpenFlow
 pytest tests adaptive_monitoring/tests
 ```
 Expected output: **69 passed in ~1.5s**.
-
----
-
-## Project Deliverables & Defense Resources
-
-For academic defense, viva presentation, and project documentation:
-- Master Defense Guide & Mathematical Derivations: `FACULTY_DEFENSE_COMPREHENSIVE_GUIDE.md`
-- LightGBM Technical Architecture & Hyperparameter Analysis: `LIGHTGBM_EXPLANATION.md`
-- Feature Documentation & Ground Truth Definitions: `docs/FEATURES.md`
-- Traffic Profiles & Congestion Invariants: `docs/TRAFFIC_PLAN.md`
-- Evaluation Summary Table: `adaptive_monitoring/plots/results_summary.md`
