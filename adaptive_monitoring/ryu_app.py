@@ -44,8 +44,12 @@ class AdaptiveMonitor(app_manager.RyuApp):
         self.add_flow(dp, 0, parser.OFPMatch(), [])
         for dpid, in_port, dst, out_port in RULES:
             if dpid == dp.id:
-                match = parser.OFPMatch(in_port=in_port, eth_type=0x0800, ipv4_dst=dst)
-                self.add_flow(dp, 100, match, [parser.OFPActionOutput(out_port)])
+                # IPv4 forward rule
+                match_ip = parser.OFPMatch(in_port=in_port, eth_type=0x0800, ipv4_dst=dst)
+                self.add_flow(dp, 100, match_ip, [parser.OFPActionOutput(out_port)])
+                # ARP forward rule (target IP matching)
+                match_arp = parser.OFPMatch(in_port=in_port, eth_type=0x0806, arp_tpa=dst)
+                self.add_flow(dp, 100, match_arp, [parser.OFPActionOutput(out_port)])
         LOG.info("switch ready dpid=%s", dp.id)
 
     @set_ev_cls(ofp_event.EventOFPStateChange, [MAIN_DISPATCHER, CONFIG_DISPATCHER])
@@ -71,8 +75,16 @@ class AdaptiveMonitor(app_manager.RyuApp):
 
     def load_config(self):
         try:
+            if not os.path.isfile(CONFIG_PATH):
+                return None
+            mtime = os.path.getmtime(CONFIG_PATH)
+            if getattr(self, "_last_config_mtime", None) == mtime and hasattr(self, "_cached_config"):
+                return self._cached_config
             with open(CONFIG_PATH, "r") as stream:
-                return json.load(stream)
+                cfg = json.load(stream)
+                self._cached_config = cfg
+                self._last_config_mtime = mtime
+                return cfg
         except (IOError, ValueError):
             return None
 
@@ -83,10 +95,17 @@ class AdaptiveMonitor(app_manager.RyuApp):
                       "interval":2.0, "below":0, "requests":0, "replies":0,
                       "cpu_start":resource.getrusage(resource.RUSAGE_SELF).ru_utime + resource.getrusage(resource.RUSAGE_SELF).ru_stime}
         folder = os.path.join("adaptive_monitoring", "results", self.run_id)
-        os.makedirs(folder, exist_ok=True)
+        try:
+            os.makedirs(folder, exist_ok=True)
+            os.chmod(folder, 0o777)
+        except Exception:
+            pass
         self.csv_path = os.path.join(folder, "controller_samples.csv")
-        with open(self.csv_path, "w", newline="") as stream:
-            csv.writer(stream).writerow(["timestamp_utc","elapsed_sec","strategy","pattern","utilization","poll_interval_sec","stats_requests","stats_replies","cpu_seconds"])
+        try:
+            with open(self.csv_path, "w", newline="") as stream:
+                csv.writer(stream).writerow(["timestamp_utc","elapsed_sec","strategy","pattern","utilization","poll_interval_sec","stats_requests","stats_replies","cpu_seconds"])
+        except Exception as exc:
+            LOG.error("Cannot open %s for write: %s", self.csv_path, exc)
         self.counters, self.counter_time, self.util = None, None, 0.0
         LOG.info("run started: %s", self.run_id)
 
@@ -114,20 +133,32 @@ class AdaptiveMonitor(app_manager.RyuApp):
 
     def poll_loop(self):
         while True:
-            config = self.load_config()
-            rid = config.get("run_id") if config else None
-            if rid and rid != self.run_id: self.begin_run(config)
-            if self.run_id and rid == self.run_id:
-                st = self.state
-                elapsed = time.monotonic() - st["start"]
-                if elapsed - st["last_poll"] >= st["interval"]:
-                    for dp in list(self.datapaths.values()):
-                        dp.send_msg(dp.ofproto_parser.OFPPortStatsRequest(dp, 0, dp.ofproto.OFPP_ANY))
-                        st["requests"] += 1
-                    interval = self.choose_interval(elapsed)
-                    st["last_poll"], st["interval"] = elapsed, interval
-                    cpu = resource.getrusage(resource.RUSAGE_SELF).ru_utime + resource.getrusage(resource.RUSAGE_SELF).ru_stime - st["cpu_start"]
-                    with open(self.csv_path, "a", newline="") as stream:
-                        csv.writer(stream).writerow([datetime.now(timezone.utc).isoformat(), round(elapsed,3), self.config.get("strategy"), self.config.get("pattern"), round(self.util,5), interval, st["requests"], st["replies"], round(cpu,5)])
-                    LOG.info("SAMPLE run=%s t=%.2f util=%.3f interval=%.2f", self.run_id, elapsed, self.util, interval)
-            hub.sleep(.05)
+            try:
+                config = self.load_config()
+                rid = config.get("run_id") if config else None
+                if rid and rid != self.run_id: self.begin_run(config)
+                if self.run_id and rid == self.run_id:
+                    st = self.state
+                    elapsed = time.monotonic() - st["start"]
+                    if elapsed - st["last_poll"] >= st["interval"]:
+                        for dp in list(self.datapaths.values()):
+                            try:
+                                dp.send_msg(dp.ofproto_parser.OFPPortStatsRequest(dp, 0, dp.ofproto.OFPP_ANY))
+                                st["requests"] += 1
+                            except Exception:
+                                pass
+                        interval = self.choose_interval(elapsed)
+                        st["last_poll"], st["interval"] = elapsed, interval
+                        cpu = resource.getrusage(resource.RUSAGE_SELF).ru_utime + resource.getrusage(resource.RUSAGE_SELF).ru_stime - st["cpu_start"]
+                        try:
+                            with open(self.csv_path, "a", newline="") as stream:
+                                csv.writer(stream).writerow([datetime.now(timezone.utc).isoformat(), round(elapsed,3), self.config.get("strategy"), self.config.get("pattern"), round(self.util,5), interval, st["requests"], st["replies"], round(cpu,5)])
+                        except Exception as exc:
+                            LOG.error("Cannot write sample to %s: %s", self.csv_path, exc)
+                        if self.util >= 0.80:
+                            LOG.warning("[CONGESTION DETECTED] run=%s t=%.2f util=%.3f (>=80%% bottleneck saturation)", self.run_id, elapsed, self.util)
+                        else:
+                            LOG.info("SAMPLE run=%s t=%.2f util=%.3f interval=%.2f", self.run_id, elapsed, self.util, interval)
+            except Exception as exc:
+                LOG.error("Error in poll_loop: %s", exc)
+            hub.sleep(.15)

@@ -1,0 +1,4 @@
+timestamp_utc,elapsed_sec,strategy,pattern,utilization,poll_interval_sec,stats_requests,stats_replies,cpu_seconds
+2026-11-01T16:09:33.964638+00:00,2.108,adaptive,burst,0.0,2.0,6,0,0.01024
+2026-11-01T16:09:36.073354+00:00,4.216,adaptive,burst,0.0,2.0,12,6,0.01387
+2026-11-01T16:12:32.208921+00:00,180.352,adaptive,burst,0.00078,1.9992171147198616,18,12,0.01697

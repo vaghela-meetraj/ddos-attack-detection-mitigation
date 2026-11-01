@@ -1,0 +1,24 @@
+{
+  "run_id": "burst_fixed_1",
+  "strategy": "fixed_1",
+  "pattern": "burst",
+  "duration_sec": 60,
+  "capacity_mbps": 10,
+  "start_utc": "2026-11-01T16:06:16.143497+00:00",
+  "scheduled_onset_sec": 20.0,
+  "attack_stop_sec": 30.0,
+  "bottleneck": "s2-eth2",
+  "controller_samples": "controller_samples.csv",
+  "sampler_samples": "sampler_100ms.csv",
+  "metrics": {
+    "stats_requests": 42,
+    "stats_replies": 36,
+    "total_messages": 78,
+    "cpu_seconds": 0.02701,
+    "scheduled_onset_sec": 20.0,
+    "detected_sec": 63.586,
+    "detection_latency_sec": 43.586,
+    "ping_loss_pct": 0.0,
+    "ping_avg_rtt_ms": 0.0
+  }
+}

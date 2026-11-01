@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""
+Automated Experimental Matrix Runner for Adaptive SDN Monitoring.
+Executes the full test matrix (3 traffic patterns x 3-5 strategies),
+cleans up virtual interfaces between runs, and triggers automated plotting.
+Python 3.9 compatible.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+PYTHON_EXE = sys.executable
+
+CORE_STRATEGIES = ["fixed_1", "threshold", "adaptive"]
+FULL_STRATEGIES = ["fixed_0.5", "fixed_1", "fixed_2", "threshold", "adaptive"]
+TRAFFIC_PATTERNS = ["stable", "burst", "ramp"]
+
+
+def clean_mininet() -> None:
+    """Clean virtual links and ovs bridges safely WITHOUT killing the Ryu controller."""
+    try:
+        for proc in ("iperf3", "ping", "hping3"):
+            subprocess.run(["pkill", "-9", "-f", proc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for i in range(1, 7):
+            subprocess.run(["ovs-vsctl", "--if-exists", "del-br", "s%d" % i], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Delete any lingering virtual ethernet interfaces to prevent RTNETLINK File exists
+        res = subprocess.run(["ip", "-o", "link", "show"], stdout=subprocess.PIPE, text=True)
+        for line in res.stdout.splitlines():
+            parts = line.split(":")
+            if len(parts) >= 2:
+                intf = parts[1].strip().split("@")[0]
+                if any(intf.startswith(p) for p in ("s1-", "s2-", "s3-", "s4-", "s5-", "s6-", "h1-", "h2-", "h3-", "h4-")):
+                    subprocess.run(["ip", "link", "delete", intf], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def run_experiment_cell(run_id: str, strategy: str, pattern: str, duration: int = 60) -> bool:
+    """Execute a single 60-second test cell via run_experiment.py."""
+    clean_mininet()
+    time.sleep(1.0)
+
+    cmd = [
+        PYTHON_EXE,
+        os.path.join(ROOT, "run_experiment.py"),
+        "--run-id", run_id,
+        "--strategy", strategy,
+        "--pattern", pattern,
+        "--duration", str(duration)
+    ]
+
+    print("\n---------------------------------------------------------------------------")
+    print("Running Cell: %s (Strategy: %s, Traffic: %s, Duration: %ds)" % (
+        run_id, strategy, pattern, duration
+    ))
+    print("---------------------------------------------------------------------------")
+
+    try:
+        res = subprocess.run(cmd, timeout=duration + 60)
+        return res.returncode == 0
+    except subprocess.TimeoutExpired:
+        print("Error: Experiment cell timed out!")
+        clean_mininet()
+        return False
+    except Exception as exc:
+        print("Error executing experiment: %s" % exc)
+        return False
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Adaptive SDN Monitoring Matrix Runner")
+    parser.add_argument("--smoke", action="store_true", help="Run 1-cell smoke verification (burst + adaptive, 60s)")
+    parser.add_argument("--full", action="store_true", help="Run full 15-cell matrix (includes fixed_0.5 and fixed_2)")
+    parser.add_argument("--force", action="store_true", help="Force re-run even if cell manifest.json already exists")
+    parser.add_argument("--duration", type=int, default=60, help="Per-experiment duration in seconds (default: 60)")
+    args = parser.parse_args()
+
+    if os.geteuid() != 0:
+        print("Error: run_matrix.py must be run with sudo privileges (required by Mininet).")
+        print("Usage: sudo %s %s" % (PYTHON_EXE, " ".join(sys.argv)))
+        sys.exit(1)
+
+    if args.smoke:
+        cells = [("smoke_burst_adaptive", "adaptive", "burst")]
+    elif args.full:
+        cells = []
+        for pat in TRAFFIC_PATTERNS:
+            for strat in FULL_STRATEGIES:
+                run_id = "%s_%s" % (pat, strat)
+                cells.append((run_id, strat, pat))
+    else:
+        # Standard Core 9-Cell Matrix
+        cells = []
+        for pat in TRAFFIC_PATTERNS:
+            for strat in CORE_STRATEGIES:
+                run_id = "%s_%s" % (pat, strat)
+                cells.append((run_id, strat, pat))
+
+    total = len(cells)
+    print("\n" + "#" * 75)
+    print("# ADAPTIVE SDN MONITORING EXPERIMENTAL MATRIX")
+    print("# Total Test Cells: %d | Duration per cell: %ds" % (total, args.duration))
+    print("#" * 75)
+
+    start_time = time.time()
+    completed = 0
+    failed = 0
+
+    for idx, (run_id, strategy, pattern) in enumerate(cells, 1):
+        manifest_file = os.path.join(ROOT, "results", run_id, "manifest.json")
+        if not args.force and os.path.isfile(manifest_file) and os.path.getsize(manifest_file) > 50:
+            print("\n---------------------------------------------------------------------------")
+            print("[CACHED] [%d/%d] %s already completed successfully. Skipping." % (idx, total, run_id))
+            print("---------------------------------------------------------------------------")
+            completed += 1
+            continue
+
+        print("\n[%d/%d] Starting experiment cell..." % (idx, total))
+        success = run_experiment_cell(run_id, strategy, pattern, args.duration)
+        if success:
+            completed += 1
+            print("[PASS] [%d/%d] Completed: %s" % (idx, total, run_id))
+        else:
+            failed += 1
+            print("[FAIL] [%d/%d] Failed: %s" % (idx, total, run_id))
+
+    total_time = time.time() - start_time
+    print("\n" + "#" * 75)
+    print("# MATRIX RUN COMPLETE in %.1f minutes" % (total_time / 60.0))
+    print("# Completed: %d/%d | Failed: %d" % (completed, total, failed))
+    print("#" * 75)
+
+    # Automatically trigger plot generation if matplotlib is available
+    print("\nGenerating academic comparison figures and summary markdown...")
+    plot_script = os.path.join(ROOT, "plot_results.py")
+    try:
+        res = subprocess.run([PYTHON_EXE, plot_script])
+        if res.returncode != 0:
+            print("\nTo generate plots directly on Ubuntu, install dependencies:")
+            print("sudo apt install -y python3-matplotlib python3-pandas")
+            print("python3 %s" % plot_script)
+            print("Or copy 'results/' to Windows via scp where matplotlib is already installed.")
+    except Exception as exc:
+        print("Note: Plot script execution skipped: %s" % exc)
+
+
+if __name__ == "__main__":
+    main()
+

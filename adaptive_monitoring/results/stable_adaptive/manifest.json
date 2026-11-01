@@ -1,0 +1,24 @@
+{
+  "run_id": "stable_adaptive",
+  "strategy": "adaptive",
+  "pattern": "stable",
+  "duration_sec": 60,
+  "capacity_mbps": 10,
+  "start_utc": "2026-11-01T16:05:09.309952+00:00",
+  "scheduled_onset_sec": null,
+  "attack_stop_sec": null,
+  "bottleneck": "s2-eth2",
+  "controller_samples": "controller_samples.csv",
+  "sampler_samples": "sampler_100ms.csv",
+  "metrics": {
+    "stats_requests": 210,
+    "stats_replies": 204,
+    "total_messages": 414,
+    "cpu_seconds": 0.11966,
+    "scheduled_onset_sec": null,
+    "detected_sec": null,
+    "detection_latency_sec": null,
+    "ping_loss_pct": 0.0,
+    "ping_avg_rtt_ms": 21.083
+  }
+}

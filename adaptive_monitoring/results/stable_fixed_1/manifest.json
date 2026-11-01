@@ -1,0 +1,24 @@
+{
+  "run_id": "stable_fixed_1",
+  "strategy": "fixed_1",
+  "pattern": "stable",
+  "duration_sec": 60,
+  "capacity_mbps": 10,
+  "start_utc": "2026-11-01T16:02:22.179601+00:00",
+  "scheduled_onset_sec": null,
+  "attack_stop_sec": null,
+  "bottleneck": "s2-eth2",
+  "controller_samples": "controller_samples.csv",
+  "sampler_samples": "sampler_100ms.csv",
+  "metrics": {
+    "stats_requests": 24,
+    "stats_replies": 18,
+    "total_messages": 42,
+    "cpu_seconds": 0.02286,
+    "scheduled_onset_sec": null,
+    "detected_sec": null,
+    "detection_latency_sec": null,
+    "ping_loss_pct": 0.0,
+    "ping_avg_rtt_ms": 0.0
+  }
+}

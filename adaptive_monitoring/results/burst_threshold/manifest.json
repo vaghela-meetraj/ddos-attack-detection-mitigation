@@ -1,0 +1,24 @@
+{
+  "run_id": "burst_threshold",
+  "strategy": "threshold",
+  "pattern": "burst",
+  "duration_sec": 60,
+  "capacity_mbps": 10,
+  "start_utc": "2026-11-01T15:40:18.237201+00:00",
+  "scheduled_onset_sec": 20.0,
+  "attack_stop_sec": 30.0,
+  "bottleneck": "s2-eth2",
+  "controller_samples": "controller_samples.csv",
+  "sampler_samples": "sampler_100ms.csv",
+  "metrics": {
+    "stats_requests": 276,
+    "stats_replies": 270,
+    "total_messages": 546,
+    "cpu_seconds": 0.98892,
+    "scheduled_onset_sec": 20.0,
+    "detected_sec": 30.329,
+    "detection_latency_sec": 10.329,
+    "ping_loss_pct": 0.0,
+    "ping_avg_rtt_ms": 45.882
+  }
+}
