@@ -5,6 +5,7 @@ import csv
 import json
 import os
 import signal
+import subprocess
 import time
 from datetime import datetime, timezone
 
@@ -13,7 +14,10 @@ from mininet.node import RemoteController
 from mininet.link import TCLink
 from mininet.log import setLogLevel, info
 
-from topology import AdaptiveTopo
+try:
+    from adaptive_monitoring.topology import AdaptiveTopo
+except ImportError:
+    from topology import AdaptiveTopo
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG = "/tmp/adm_config.json"
@@ -26,6 +30,31 @@ def read_bytes(path):
             return int(stream.read().strip())
     except (IOError, ValueError):
         return 0
+
+
+def clean_system():
+    """Kill lingering traffic generators and remove stale OVS bridges/veth pairs."""
+    for proc in ("iperf3", "ping", "hping3"):
+        try:
+            subprocess.run(["killall", "-9", proc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["pkill", "-9", "-f", proc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+    for i in range(1, 7):
+        try:
+            subprocess.run(["ovs-vsctl", "--if-exists", "del-br", "s%d" % i], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+    try:
+        res = subprocess.run(["ip", "-o", "link", "show"], stdout=subprocess.PIPE, text=True)
+        for line in res.stdout.splitlines():
+            parts = line.split(":")
+            if len(parts) >= 2:
+                intf = parts[1].strip().split("@")[0]
+                if any(intf.startswith(p) for p in ("s1-", "s2-", "s3-", "s4-", "s5-", "s6-", "h1-", "h2-", "h3-", "h4-")):
+                    subprocess.run(["ip", "link", "delete", intf], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
 
 
 def terminate_helpers(handles):
@@ -52,11 +81,11 @@ def main():
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--strategy", choices=("fixed_0.5", "fixed_1", "fixed_2", "threshold", "adaptive"), required=True)
     parser.add_argument("--pattern", choices=("stable", "burst", "ramp"), required=True)
-    parser.add_argument("--duration", type=int, default=60)
+    parser.add_argument("--duration", type=int, default=30)
     parser.add_argument("--gate-only", action="store_true")
     args = parser.parse_args()
-    if args.duration != 60:
-        parser.error("duration is fixed at 60 seconds")
+    if args.duration < 20 or args.duration > 120:
+        parser.error("duration must be between 20 and 120 seconds")
     if not args.run_id.replace("_", "").replace("-", "").isalnum():
         parser.error("run-id may contain only letters, digits, underscore, and dash")
     output = os.path.join(ROOT, "results", args.run_id)
@@ -66,14 +95,33 @@ def main():
         os.chmod(os.path.join(ROOT, "results"), 0o777)
     except Exception:
         pass
+
+    clean_system()
+
     handles = []
     net = None
     start_wall = datetime.now(timezone.utc).isoformat()
     start_mono = time.monotonic()
-    onset = None if args.pattern == "stable" else (20.0 if args.pattern == "burst" else 40.0 * 7.0 / 9.0)
-    config = {"run_id": args.run_id, "strategy": args.strategy, "pattern": args.pattern}
+    if args.duration <= 30:
+        burst_time = 10.0
+        burst_len = 8
+        ramp_t1 = 10.0
+        ramp_t2 = 20.0
+    elif args.duration <= 45:
+        burst_time = 15.0
+        burst_len = 8
+        ramp_t1 = 15.0
+        ramp_t2 = 30.0
+    else:
+        burst_time = 20.0
+        burst_len = 10
+        ramp_t1 = 20.0
+        ramp_t2 = 40.0
+    onset = None if args.pattern == "stable" else (burst_time if args.pattern == "burst" else ramp_t2)
+    # Put controller into warmup state while Mininet boots and installs flows
+    warmup_config = {"run_id": None, "status": "warmup"}
     with open(CONFIG, "w") as stream:
-        json.dump(config, stream)
+        json.dump(warmup_config, stream)
     try:
         net = Mininet(topo=AdaptiveTopo(), controller=None, link=TCLink, autoSetMacs=True, build=False)
         net.addController("c0", controller=RemoteController, ip="127.0.0.1", port=6653)
@@ -110,9 +158,13 @@ def main():
             print("PRIMARY_FLOW_GATE_PASS", flush=True)
             return
 
-        # Start iPerf3 servers: h3 port 5201 (baseline), h3 port 5203 (burst), h4 port 5202
-        for host, port in (("h3", "5201"), ("h3", "5203"), ("h4", "5202")):
-            handles.append(net.get(host).popen(["iperf3", "-s", "-p", port]))
+        # Clean any lingering traffic processes on hosts before starting servers
+        for host_name in ("h1", "h2", "h3", "h4"):
+            net.get(host_name).cmd("killall -9 iperf3 ping hping3 2>/dev/null || true")
+
+        # Start iPerf3 servers on h3: 5201 (baseline), 5202 (ramp stage 2), 5203 (burst / ramp stage 3)
+        for port in ("5201", "5202", "5203"):
+            handles.append(net.get("h3").popen(["iperf3", "-s", "-p", port]))
         time.sleep(1.0)
 
         # Background ping to measure End-to-End Delay and Packet Loss (Proposal Section 7)
@@ -126,56 +178,79 @@ def main():
         )
         handles.append(ping_proc)
 
+        # Warmup and connectivity verified. Synchronize experiment clocks.
+        base_start = time.monotonic()
+        start_wall = datetime.now(timezone.utc).isoformat()
+        active_config = {
+            "run_id": args.run_id,
+            "strategy": args.strategy,
+            "pattern": args.pattern,
+            "status": "running",
+            "start_mono": base_start,
+            "start_wall": start_wall
+        }
+        with open(CONFIG, "w") as stream:
+            json.dump(active_config, stream)
+
         sampler_path = "/sys/class/net/s2-eth2/statistics/tx_bytes"
         sampler_csv = os.path.join(output, "sampler_100ms.csv")
         with open(sampler_csv, "w", newline="") as stream:
             writer = csv.writer(stream)
             writer.writerow(["elapsed_sec", "tx_bytes", "utilization_100ms"])
             previous = read_bytes(sampler_path)
-            last = time.monotonic()
-            base_start = last
+            last = base_start
             current = net.get("h1")
 
             iperf_base_log = open(os.path.join(output, "iperf_baseline.log"), "w")
             handles.append(iperf_base_log)
             iperf_burst_log = open(os.path.join(output, "iperf_burst.log"), "w")
             handles.append(iperf_burst_log)
+            iperf_ramp_log = open(os.path.join(output, "iperf_ramp.log"), "w")
+            handles.append(iperf_ramp_log)
 
             def launch(rate, seconds, port=5201, out_file=iperf_base_log):
-                command = ["iperf3", "-c", "10.0.0.3", "-u", "-b", "%dM" % rate, "-t", str(seconds), "-p", str(port)]
+                command = ["iperf3", "-c", "10.0.0.3", "-u", "-b", "%dM" % rate, "-t", str(seconds), "-p", str(port), "-l", "1400"]
                 p = current.popen(command, stdout=out_file, stderr=out_file)
                 handles.append(p)
                 return p
 
-            # Launch baseline traffic (3 Mbps for stable/burst, 1 Mbps for ramp)
-            launch(1 if args.pattern == "ramp" else 3, args.duration, port=5201, out_file=iperf_base_log)
+            # Baseline traffic: 2 Mbps for ramp (20% load), 3 Mbps for stable/burst (30% load)
+            launch(2 if args.pattern == "ramp" else 3, args.duration, port=5201, out_file=iperf_base_log)
 
             burst_launched = False
-            ramp_step = 1
+            ramp_stage2_launched = False
+            ramp_stage3_launched = False
 
             last_flush = time.monotonic()
             while time.monotonic() - base_start < args.duration:
                 elapsed = time.monotonic() - base_start
-                # Burst: +7 Mbps on secondary port 5203 at t=20 for 10s (Total = 10 Mbps bottleneck saturation)
-                if args.pattern == "burst" and not burst_launched and elapsed >= 20.0:
-                    launch(7, 10, port=5203, out_file=iperf_burst_log)
+                # Burst: +7 Mbps on secondary port 5203 (Total = 10 Mbps bottleneck saturation)
+                if args.pattern == "burst" and not burst_launched and elapsed >= burst_time:
+                    launch(7, burst_len, port=5203, out_file=iperf_burst_log)
                     burst_launched = True
 
-                # Ramp: step-up traffic in 4-second intervals
-                if args.pattern == "ramp" and elapsed >= ramp_step * 4.0 and ramp_step <= 9:
-                    launch(ramp_step, 4, port=5203, out_file=iperf_burst_log)
-                    ramp_step += 1
+                # Ramp Stage 2: +4 Mbps on port 5202 at t=ramp_t1 (Total = 6.0 Mbps, 60% warning threshold)
+                if args.pattern == "ramp" and not ramp_stage2_launched and elapsed >= ramp_t1:
+                    rem = max(1, int(args.duration - elapsed))
+                    launch(4, rem, port=5202, out_file=iperf_ramp_log)
+                    ramp_stage2_launched = True
+
+                # Ramp Stage 3: +3 Mbps on port 5203 at t=ramp_t2 (Total = 9.0 Mbps, 90% congestion saturation)
+                if args.pattern == "ramp" and not ramp_stage3_launched and elapsed >= ramp_t2:
+                    rem = max(1, int(args.duration - elapsed))
+                    launch(3, rem, port=5203, out_file=iperf_burst_log)
+                    ramp_stage3_launched = True
 
                 now = time.monotonic()
                 if now - last >= 0.1:
                     value = read_bytes(sampler_path)
                     util = max(0.0, (value - previous) * 8.0 / (now - last) / 10000000.0)
                     writer.writerow([round(elapsed, 3), value, round(util, 5)])
-                    if now - last_flush >= 1.0:
+                    if now - last_flush >= 2.0:
                         stream.flush()
                         last_flush = now
                     previous, last = value, now
-                time.sleep(0.08)
+                time.sleep(0.1)
 
         # Parse metrics from logs
         ping_loss_pct = 0.0
@@ -200,6 +275,7 @@ def main():
         # Parse controller detection and overhead
         detected_sec = None
         detection_latency_sec = None
+        observed_onset_sec = None
         total_requests = 0
         total_replies = 0
         cpu_seconds = 0.0
@@ -215,10 +291,26 @@ def main():
                         u = float(row.get("utilization", 0.0))
                         if detected_sec is None and u >= 0.80:
                             detected_sec = float(row.get("elapsed_sec", 0.0))
-                if onset is not None and detected_sec is not None:
-                    detection_latency_sec = round(detected_sec - onset, 3)
             except Exception:
                 pass
+
+        # Extract ground-truth physical onset from 100ms sampler
+        sampler_csv_path = os.path.join(output, "sampler_100ms.csv")
+        if os.path.isfile(sampler_csv_path):
+            try:
+                with open(sampler_csv_path, "r") as sf:
+                    s_reader = csv.DictReader(sf)
+                    for s_row in s_reader:
+                        if float(s_row.get("utilization_100ms", 0.0)) >= 0.80:
+                            observed_onset_sec = float(s_row.get("elapsed_sec", 0.0))
+                            break
+            except Exception:
+                pass
+
+        # Compute latency against ground-truth physical onset (fallback to schedule if sampler unavailable)
+        onset_ref = observed_onset_sec if observed_onset_sec is not None else onset
+        if onset_ref is not None and detected_sec is not None:
+            detection_latency_sec = max(0.0, round(detected_sec - onset_ref, 3))
 
         manifest = {
             "run_id": args.run_id,
@@ -228,6 +320,7 @@ def main():
             "capacity_mbps": 10,
             "start_utc": start_wall,
             "scheduled_onset_sec": onset,
+            "observed_onset_sec": observed_onset_sec,
             "attack_stop_sec": (30.0 if args.pattern == "burst" else args.duration if args.pattern == "ramp" else None),
             "bottleneck": "s2-eth2",
             "controller_samples": "controller_samples.csv",
@@ -238,6 +331,7 @@ def main():
                 "total_messages": total_requests + total_replies,
                 "cpu_seconds": cpu_seconds,
                 "scheduled_onset_sec": onset,
+                "observed_onset_sec": observed_onset_sec,
                 "detected_sec": detected_sec,
                 "detection_latency_sec": detection_latency_sec,
                 "ping_loss_pct": ping_loss_pct,
@@ -266,6 +360,7 @@ def main():
                 net.stop()
             except Exception as error:
                 info("net.stop failed: %s\n" % error)
+        clean_system()
 
 
 if __name__ == "__main__":

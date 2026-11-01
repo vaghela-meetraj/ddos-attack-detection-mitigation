@@ -104,3 +104,7 @@ mid_sem/
 # Diagnostic snapshots and testbed run dumps
 *diagnostics*
 *_diagnostics_*
+
+# Temporary and demo monitoring runs
+adaptive_monitoring/results/interactive_demo/
+adaptive_monitoring/results/*_rep*/

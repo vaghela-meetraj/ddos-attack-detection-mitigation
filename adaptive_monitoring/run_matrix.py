@@ -24,6 +24,7 @@ def clean_mininet() -> None:
     """Clean virtual links and ovs bridges safely WITHOUT killing the Ryu controller."""
     try:
         for proc in ("iperf3", "ping", "hping3"):
+            subprocess.run(["killall", "-9", proc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             subprocess.run(["pkill", "-9", "-f", proc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for i in range(1, 7):
             subprocess.run(["ovs-vsctl", "--if-exists", "del-br", "s%d" % i], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -39,10 +40,10 @@ def clean_mininet() -> None:
         pass
 
 
-def run_experiment_cell(run_id: str, strategy: str, pattern: str, duration: int = 60) -> bool:
-    """Execute a single 60-second test cell via run_experiment.py."""
+def run_experiment_cell(run_id: str, strategy: str, pattern: str, duration: int = 45) -> bool:
+    """Execute a single test cell via run_experiment.py with inter-cell stabilization."""
     clean_mininet()
-    time.sleep(1.0)
+    time.sleep(2.0)
 
     cmd = [
         PYTHON_EXE,
@@ -76,7 +77,8 @@ def main() -> None:
     parser.add_argument("--smoke", action="store_true", help="Run 1-cell smoke verification (burst + adaptive, 60s)")
     parser.add_argument("--full", action="store_true", help="Run full 15-cell matrix (includes fixed_0.5 and fixed_2)")
     parser.add_argument("--force", action="store_true", help="Force re-run even if cell manifest.json already exists")
-    parser.add_argument("--duration", type=int, default=60, help="Per-experiment duration in seconds (default: 60)")
+    parser.add_argument("--repeats", type=int, default=1, help="Number of repetitions per cell (default: 1, use 3 for repeats)")
+    parser.add_argument("--duration", type=int, default=30, help="Per-experiment duration in seconds (default: 30)")
     args = parser.parse_args()
 
     if os.geteuid() != 0:
@@ -84,21 +86,16 @@ def main() -> None:
         print("Usage: sudo %s %s" % (PYTHON_EXE, " ".join(sys.argv)))
         sys.exit(1)
 
+    strats = FULL_STRATEGIES if args.full else CORE_STRATEGIES
+    cells = []
     if args.smoke:
         cells = [("smoke_burst_adaptive", "adaptive", "burst")]
-    elif args.full:
-        cells = []
-        for pat in TRAFFIC_PATTERNS:
-            for strat in FULL_STRATEGIES:
-                run_id = "%s_%s" % (pat, strat)
-                cells.append((run_id, strat, pat))
     else:
-        # Standard Core 9-Cell Matrix
-        cells = []
-        for pat in TRAFFIC_PATTERNS:
-            for strat in CORE_STRATEGIES:
-                run_id = "%s_%s" % (pat, strat)
-                cells.append((run_id, strat, pat))
+        for rep in range(1, max(1, args.repeats) + 1):
+            for pat in TRAFFIC_PATTERNS:
+                for strat in strats:
+                    run_id = f"{pat}_{strat}" if args.repeats == 1 else f"{pat}_{strat}_rep{rep}"
+                    cells.append((run_id, strat, pat))
 
     total = len(cells)
     print("\n" + "#" * 75)

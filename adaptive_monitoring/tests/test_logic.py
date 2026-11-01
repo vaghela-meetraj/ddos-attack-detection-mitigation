@@ -25,6 +25,8 @@ def test_detection_and_latency():
     assert detection_latency(120.0, 121.0) == 1.0
     assert detection_latency(120.0, None) is None
     assert detection_latency(None, 121.0) is None
+    # Sub-second latency from ground truth physical onset
+    assert round(detection_latency(10.35, 11.20), 2) == 0.85
 
 
 def test_fixed_interval():

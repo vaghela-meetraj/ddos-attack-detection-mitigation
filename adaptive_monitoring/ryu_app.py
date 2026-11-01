@@ -91,10 +91,22 @@ class AdaptiveMonitor(app_manager.RyuApp):
     def begin_run(self, config):
         self.run_id = config["run_id"]
         self.config = config
-        self.state = {"start":time.monotonic(), "last_poll":0.0, "last_util":0.0, "ewma":0.0,
-                      "interval":2.0, "below":0, "requests":0, "replies":0,
-                      "cpu_start":resource.getrusage(resource.RUSAGE_SELF).ru_utime + resource.getrusage(resource.RUSAGE_SELF).ru_stime}
-        folder = os.path.join("adaptive_monitoring", "results", self.run_id)
+        strat = config.get("strategy", "fixed_1")
+        init_interval = 0.5 if strat == "fixed_0.5" else (1.0 if strat == "fixed_1" else 2.0)
+        start_time = float(config.get("start_mono", time.monotonic()))
+        self.state = {
+            "start": start_time,
+            "last_poll": 0.0,
+            "last_util": 0.0,
+            "ewma": 0.0,
+            "interval": init_interval,
+            "below": 0,
+            "requests": 0,
+            "replies": 0,
+            "cpu_start": resource.getrusage(resource.RUSAGE_SELF).ru_utime + resource.getrusage(resource.RUSAGE_SELF).ru_stime
+        }
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        folder = os.path.join(base_dir, "results", self.run_id)
         try:
             os.makedirs(folder, exist_ok=True)
             os.chmod(folder, 0o777)
@@ -104,10 +116,11 @@ class AdaptiveMonitor(app_manager.RyuApp):
         try:
             with open(self.csv_path, "w", newline="") as stream:
                 csv.writer(stream).writerow(["timestamp_utc","elapsed_sec","strategy","pattern","utilization","poll_interval_sec","stats_requests","stats_replies","cpu_seconds"])
+            os.chmod(self.csv_path, 0o666)
         except Exception as exc:
             LOG.error("Cannot open %s for write: %s", self.csv_path, exc)
         self.counters, self.counter_time, self.util = None, None, 0.0
-        LOG.info("run started: %s", self.run_id)
+        LOG.info("run started: %s (strategy=%s, interval=%.2f)", self.run_id, strat, init_interval)
 
     def choose_interval(self, elapsed):
         st, strategy = self.state, self.config.get("strategy", "fixed_1")
@@ -135,8 +148,18 @@ class AdaptiveMonitor(app_manager.RyuApp):
         while True:
             try:
                 config = self.load_config()
+                status = config.get("status") if config else None
                 rid = config.get("run_id") if config else None
-                if rid and rid != self.run_id: self.begin_run(config)
+
+                # Only initialize run when status is explicitly 'running' and run_id is valid
+                if status == "running" and rid and rid != self.run_id:
+                    self.begin_run(config)
+                elif status != "running" or not rid:
+                    # In warmup or idle standby: do not poll switches
+                    self.run_id = None
+                    hub.sleep(0.2)
+                    continue
+
                 if self.run_id and rid == self.run_id:
                     st = self.state
                     elapsed = time.monotonic() - st["start"]
@@ -159,6 +182,9 @@ class AdaptiveMonitor(app_manager.RyuApp):
                             LOG.warning("[CONGESTION DETECTED] run=%s t=%.2f util=%.3f (>=80%% bottleneck saturation)", self.run_id, elapsed, self.util)
                         else:
                             LOG.info("SAMPLE run=%s t=%.2f util=%.3f interval=%.2f", self.run_id, elapsed, self.util, interval)
+                else:
+                    hub.sleep(0.5)
+                    continue
             except Exception as exc:
                 LOG.error("Error in poll_loop: %s", exc)
             hub.sleep(.15)

@@ -2,23 +2,25 @@
   "run_id": "stable_threshold",
   "strategy": "threshold",
   "pattern": "stable",
-  "duration_sec": 60,
+  "duration_sec": 30,
   "capacity_mbps": 10,
-  "start_utc": "2026-11-01T16:04:02.414148+00:00",
+  "start_utc": "2026-11-01T19:36:01.499027+00:00",
   "scheduled_onset_sec": null,
+  "observed_onset_sec": null,
   "attack_stop_sec": null,
   "bottleneck": "s2-eth2",
   "controller_samples": "controller_samples.csv",
   "sampler_samples": "sampler_100ms.csv",
   "metrics": {
-    "stats_requests": 180,
-    "stats_replies": 174,
-    "total_messages": 354,
-    "cpu_seconds": 0.11211,
+    "stats_requests": 84,
+    "stats_replies": 78,
+    "total_messages": 162,
+    "cpu_seconds": 0.06968,
     "scheduled_onset_sec": null,
+    "observed_onset_sec": null,
     "detected_sec": null,
     "detection_latency_sec": null,
     "ping_loss_pct": 0.0,
-    "ping_avg_rtt_ms": 21.305
+    "ping_avg_rtt_ms": 25.346
   }
 }
