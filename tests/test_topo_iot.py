@@ -4,7 +4,7 @@ Verifies topology host count, switch setup, link bandwidths, and Mininet CLI exp
 """
 
 import unittest
-from topology.topo_iot import IoTTopology, topos
+from topology.topo_iot import IoTTopology, _has_drop_rule, topos
 
 
 class TestIoTTopology(unittest.TestCase):
@@ -61,6 +61,16 @@ class TestIoTTopology(unittest.TestCase):
         self.assertIn("iot_topo", topos)
         topo_instance = topos["iot_topo"]()
         self.assertIsInstance(topo_instance, IoTTopology)
+
+    def test_has_drop_rule_exact_ip_match(self):
+        """Verify 10.0.0.1 does not false-match nw_src=10.0.0.11 drop rules."""
+        dump = (
+            " cookie=0x0, priority=65535,ip,nw_src=10.0.0.11 actions=drop\n"
+            " cookie=0x0, priority=10,ip,nw_src=10.0.0.1 actions=output:1\n"
+        )
+        self.assertTrue(_has_drop_rule(dump, "10.0.0.11"))
+        self.assertFalse(_has_drop_rule(dump, "10.0.0.1"))
+        self.assertFalse(_has_drop_rule(dump, "10.0.0.10"))
 
 
 if __name__ == "__main__":

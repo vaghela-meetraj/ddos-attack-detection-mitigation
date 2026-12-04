@@ -15,8 +15,10 @@ from mininet.link import TCLink
 from mininet.log import setLogLevel, info
 
 try:
+    from adaptive_monitoring.logic import aggregate_iperf_logs, compute_sampler_throughput_mbps
     from adaptive_monitoring.topology import AdaptiveTopo
 except ImportError:
+    from logic import aggregate_iperf_logs, compute_sampler_throughput_mbps
     from topology import AdaptiveTopo
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -82,12 +84,18 @@ def main():
     parser.add_argument("--strategy", choices=("fixed_0.5", "fixed_1", "fixed_2", "threshold", "adaptive"), required=True)
     parser.add_argument("--pattern", choices=("stable", "burst", "ramp"), required=True)
     parser.add_argument("--duration", type=int, default=30)
+    parser.add_argument("--capacity-mbps", type=float, default=10.0)
+    parser.add_argument("--burst-duration", type=int, default=None)
     parser.add_argument("--gate-only", action="store_true")
     args = parser.parse_args()
     if args.duration < 20 or args.duration > 120:
         parser.error("duration must be between 20 and 120 seconds")
-    if not args.run_id.replace("_", "").replace("-", "").isalnum():
-        parser.error("run-id may contain only letters, digits, underscore, and dash")
+    if args.capacity_mbps <= 0:
+        parser.error("capacity-mbps must be positive")
+    if not args.run_id.replace("_", "").replace("-", "").replace(".", "").isalnum():
+        parser.error("run-id may contain only letters, digits, underscore, dash, and dot")
+    cap_mbps = float(args.capacity_mbps)
+    cap_bps = cap_mbps * 1000000.0
     output = os.path.join(ROOT, "results", args.run_id)
     os.makedirs(output, exist_ok=True)
     try:
@@ -117,13 +125,15 @@ def main():
         burst_len = 10
         ramp_t1 = 20.0
         ramp_t2 = 40.0
+    if args.burst_duration is not None:
+        burst_len = max(2, min(args.duration - 2, int(args.burst_duration)))
     onset = None if args.pattern == "stable" else (burst_time if args.pattern == "burst" else ramp_t2)
     # Put controller into warmup state while Mininet boots and installs flows
     warmup_config = {"run_id": None, "status": "warmup"}
     with open(CONFIG, "w") as stream:
         json.dump(warmup_config, stream)
     try:
-        net = Mininet(topo=AdaptiveTopo(), controller=None, link=TCLink, autoSetMacs=True, build=False)
+        net = Mininet(topo=AdaptiveTopo(bw_mbps=cap_mbps), controller=None, link=TCLink, autoSetMacs=True, build=False)
         net.addController("c0", controller=RemoteController, ip="127.0.0.1", port=6653)
         net.build()
         net.start()
@@ -185,6 +195,8 @@ def main():
             "run_id": args.run_id,
             "strategy": args.strategy,
             "pattern": args.pattern,
+            "capacity_mbps": cap_mbps,
+            "burst_duration_sec": burst_len,
             "status": "running",
             "start_mono": base_start,
             "start_wall": start_wall
@@ -209,13 +221,17 @@ def main():
             handles.append(iperf_ramp_log)
 
             def launch(rate, seconds, port=5201, out_file=iperf_base_log):
-                command = ["iperf3", "-c", "10.0.0.3", "-u", "-b", "%dM" % rate, "-t", str(seconds), "-p", str(port), "-l", "1400"]
+                command = ["iperf3", "-c", "10.0.0.3", "-u", "-b", "%gM" % rate, "-t", str(seconds), "-p", str(port), "-l", "1400"]
                 p = current.popen(command, stdout=out_file, stderr=out_file)
                 handles.append(p)
                 return p
 
-            # Baseline traffic: 2 Mbps for ramp (20% load), 3 Mbps for stable/burst (30% load)
-            launch(2 if args.pattern == "ramp" else 3, args.duration, port=5201, out_file=iperf_base_log)
+            # Baseline traffic: 20% for ramp, 30% for stable/burst
+            base_rate = round((0.2 if args.pattern == "ramp" else 0.3) * cap_mbps, 2)
+            burst_rate = round(0.7 * cap_mbps, 2)
+            ramp_rate2 = round(0.4 * cap_mbps, 2)
+            ramp_rate3 = round(0.3 * cap_mbps, 2)
+            launch(base_rate, max(1, args.duration - 1), port=5201, out_file=iperf_base_log)
 
             burst_launched = False
             ramp_stage2_launched = False
@@ -224,33 +240,41 @@ def main():
             last_flush = time.monotonic()
             while time.monotonic() - base_start < args.duration:
                 elapsed = time.monotonic() - base_start
-                # Burst: +7 Mbps on secondary port 5203 (Total = 10 Mbps bottleneck saturation)
+                # Burst: +70% on secondary port 5203 (Total = 100% bottleneck saturation)
                 if args.pattern == "burst" and not burst_launched and elapsed >= burst_time:
-                    launch(7, burst_len, port=5203, out_file=iperf_burst_log)
+                    launch(burst_rate, min(burst_len, max(1, int(args.duration - elapsed - 1))), port=5203, out_file=iperf_burst_log)
                     burst_launched = True
 
-                # Ramp Stage 2: +4 Mbps on port 5202 at t=ramp_t1 (Total = 6.0 Mbps, 60% warning threshold)
+                # Ramp Stage 2: +40% on port 5202 at t=ramp_t1 (Total = 60% warning threshold)
                 if args.pattern == "ramp" and not ramp_stage2_launched and elapsed >= ramp_t1:
-                    rem = max(1, int(args.duration - elapsed))
-                    launch(4, rem, port=5202, out_file=iperf_ramp_log)
+                    rem = max(1, int(args.duration - elapsed - 1))
+                    launch(ramp_rate2, rem, port=5202, out_file=iperf_ramp_log)
                     ramp_stage2_launched = True
 
-                # Ramp Stage 3: +3 Mbps on port 5203 at t=ramp_t2 (Total = 9.0 Mbps, 90% congestion saturation)
+                # Ramp Stage 3: +30% on port 5203 at t=ramp_t2 (Total = 90% congestion saturation)
                 if args.pattern == "ramp" and not ramp_stage3_launched and elapsed >= ramp_t2:
-                    rem = max(1, int(args.duration - elapsed))
-                    launch(3, rem, port=5203, out_file=iperf_burst_log)
+                    rem = max(1, int(args.duration - elapsed - 1))
+                    launch(ramp_rate3, rem, port=5203, out_file=iperf_burst_log)
                     ramp_stage3_launched = True
 
                 now = time.monotonic()
                 if now - last >= 0.1:
                     value = read_bytes(sampler_path)
-                    util = max(0.0, (value - previous) * 8.0 / (now - last) / 10000000.0)
+                    util = max(0.0, (value - previous) * 8.0 / (now - last) / cap_bps)
                     writer.writerow([round(elapsed, 3), value, round(util, 5)])
                     if now - last_flush >= 2.0:
                         stream.flush()
                         last_flush = now
                     previous, last = value, now
                 time.sleep(0.1)
+
+        # Allow iperf3 clients to finish writing final receiver summaries
+        time.sleep(1.0)
+        for fh in (iperf_base_log, iperf_burst_log, iperf_ramp_log):
+            try:
+                fh.flush()
+            except Exception:
+                pass
 
         # Parse metrics from logs
         ping_loss_pct = 0.0
@@ -294,8 +318,9 @@ def main():
             except Exception:
                 pass
 
-        # Extract ground-truth physical onset from 100ms sampler
+        # Extract ground-truth physical onset and bottleneck throughput from 100ms sampler
         sampler_csv_path = os.path.join(output, "sampler_100ms.csv")
+        bottleneck_throughput_mbps = compute_sampler_throughput_mbps(sampler_csv_path)
         if os.path.isfile(sampler_csv_path):
             try:
                 with open(sampler_csv_path, "r") as sf:
@@ -307,6 +332,22 @@ def main():
             except Exception:
                 pass
 
+        # Parse achieved throughput and UDP loss from iperf3 logs
+        iperf_contents = []
+        for lname in ("iperf_baseline.log", "iperf_burst.log", "iperf_ramp.log"):
+            lpath = os.path.join(output, lname)
+            if os.path.isfile(lpath):
+                try:
+                    with open(lpath, "r") as lf:
+                        iperf_contents.append(lf.read())
+                except Exception:
+                    pass
+        iperf_agg = aggregate_iperf_logs(iperf_contents, duration_sec=float(args.duration))
+        throughput_mbps = iperf_agg.get("throughput_mbps")
+        if throughput_mbps is None:
+            throughput_mbps = bottleneck_throughput_mbps
+        iperf_loss_pct = iperf_agg.get("iperf_loss_pct")
+
         # Compute latency against ground-truth physical onset (fallback to schedule if sampler unavailable)
         onset_ref = observed_onset_sec if observed_onset_sec is not None else onset
         if onset_ref is not None and detected_sec is not None:
@@ -317,7 +358,8 @@ def main():
             "strategy": args.strategy,
             "pattern": args.pattern,
             "duration_sec": args.duration,
-            "capacity_mbps": 10,
+            "capacity_mbps": cap_mbps,
+            "burst_duration_sec": burst_len,
             "start_utc": start_wall,
             "scheduled_onset_sec": onset,
             "observed_onset_sec": observed_onset_sec,
@@ -333,7 +375,11 @@ def main():
                 "scheduled_onset_sec": onset,
                 "observed_onset_sec": observed_onset_sec,
                 "detected_sec": detected_sec,
+                "detected": detected_sec is not None,
                 "detection_latency_sec": detection_latency_sec,
+                "throughput_mbps": throughput_mbps,
+                "bottleneck_throughput_mbps": bottleneck_throughput_mbps,
+                "iperf_loss_pct": iperf_loss_pct,
                 "ping_loss_pct": ping_loss_pct,
                 "ping_avg_rtt_ms": ping_avg_rtt_ms,
             }

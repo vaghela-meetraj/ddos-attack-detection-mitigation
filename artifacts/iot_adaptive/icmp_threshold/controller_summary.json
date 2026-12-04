@@ -1,0 +1,29 @@
+{
+  "run_id": "icmp_threshold",
+  "strategy": "threshold",
+  "poll_count": 23,
+  "avg_poll_interval_sec": 1.8043,
+  "stats_requests": 46,
+  "stats_replies": 45,
+  "total_messages": 91,
+  "cpu_seconds": 0.48495,
+  "total_attacks_detected": 1,
+  "total_flows_inspected": 574,
+  "blocked_ips": [
+    "10.0.0.13"
+  ],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 16.126,
+      "epoch_ts": 1796412728.35595,
+      "src_ip": "10.0.0.13",
+      "dst_ip": "10.0.0.100",
+      "protocol": "ICMP",
+      "confidence": 0.7094,
+      "pktcount": 903,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.7029
+    }
+  ]
+}

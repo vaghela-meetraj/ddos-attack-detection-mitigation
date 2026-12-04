@@ -3,10 +3,13 @@ import pytest
 
 from adaptive_monitoring.logic import (
     adaptive_interval,
+    aggregate_iperf_logs,
+    compute_sampler_throughput_mbps,
     detection_latency,
     detection_state,
     fixed_interval,
     overhead_snapshot,
+    parse_iperf_udp_log,
     scheduled_onset,
     threshold_interval,
 )
@@ -59,3 +62,32 @@ def test_overhead_counts_include_per_switch_and_totals():
     assert result["per_switch"]["1"] == {"requests": 3, "replies": 2}
     assert result["total_requests"] == 7
     assert result["total_replies"] == 6
+
+
+def test_parse_and_aggregate_iperf_udp_logs(tmp_path):
+    log1 = (
+        "[  7]   0.00-8.00   sec  6.68 MBytes  7.00 Mbits/sec  0.000 ms  0/5000 (0%)  sender\n"
+        "[  7]   0.00-8.30   sec  6.68 MBytes  6.75 Mbits/sec  0.427 ms  50/5000 (1%)  receiver\n"
+    )
+    log2 = (
+        "[  7]   0.00-29.00  sec  10.0 MBytes  2.89 Mbits/sec  0.000 ms  0/7500 (0%)  sender\n"
+        "[  7]   0.00-29.00  sec  0.00 Bytes  0.00 bits/sec  0.000 ms  0/0 (0%)  receiver\n"
+    )
+    parsed1 = parse_iperf_udp_log(log1)
+    assert parsed1["receiver_valid"] == 1.0
+    assert parsed1["loss_pct"] == pytest.approx(1.0)
+    assert parsed1["bitrate_mbps"] == pytest.approx(6.75)
+
+    parsed2 = parse_iperf_udp_log(log2)
+    assert parsed2["receiver_valid"] == 0.0
+    assert parsed2["loss_pct"] is None
+    assert parsed2["bitrate_mbps"] == pytest.approx(2.89)
+
+    agg = aggregate_iperf_logs([log1, log2], duration_sec=30.0)
+    assert agg["iperf_loss_pct"] == pytest.approx(1.0)
+    expected_mbps = round(((6.68 + 10.0) * 1024.0 * 1024.0 * 8.0) / 30.0 / 1_000_000.0, 4)
+    assert agg["throughput_mbps"] == expected_mbps
+
+    csv_file = tmp_path / "sampler_100ms.csv"
+    csv_file.write_text("elapsed_sec,tx_bytes,utilization_100ms\n0.1,1000000,0.3\n10.1,6000000,0.4\n")
+    assert compute_sampler_throughput_mbps(str(csv_file)) == pytest.approx(4.0)

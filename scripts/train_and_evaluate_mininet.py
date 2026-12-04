@@ -240,7 +240,7 @@ def train_and_evaluate():
     with open(report_path, "w", encoding="utf-8") as f:
         f.write("# Mininet Retrained Model Evaluation Report (Phase 1.5b)\n\n")
         f.write(f"**Champion Selected**: {best_name}\n\n")
-        f.write("## 1. Overall Performance Comparison on Full Mininet Dataset (124,283 rows)\n\n")
+        f.write(f"## 1. Overall Performance Comparison on Full Mininet Dataset ({len(full_df):,} rows)\n\n")
         f.write("| Model | Train Time (s) | Latency (ms) | Size (KB) | Accuracy | Precision | Recall | F1 Score | FPR | ROC-AUC |\n")
         f.write("|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
         for m in ("LightGBM", "Random Forest"):
@@ -248,7 +248,7 @@ def train_and_evaluate():
             fm = r["full_live_metrics"]
             f.write(f"| **{m}** | {r['train_time_sec']}s | {r['latency_ms']} ms | {r['model_size_kb']} KB | {fm['accuracy']:.4f} | {fm['precision']:.4f} | {fm['recall']:.4f} | **{fm['f1']:.4f}** | {fm['fpr']:.4f} | {fm['roc_auc']:.4f} |\n")
 
-        f.write("\n## 2. Generalization to Unseen Attack Scenarios (Test Unseen Set - 50,592 rows)\n\n")
+        f.write(f"\n## 2. Generalization to Unseen Attack Scenarios (Test Unseen Set - {len(test_df):,} rows)\n\n")
         f.write("| Model | Precision | Recall | F1 Score | FPR |\n")
         f.write("|:---|---:|---:|---:|---:|\n")
         for m in ("LightGBM", "Random Forest"):

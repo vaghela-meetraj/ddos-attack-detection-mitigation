@@ -11,6 +11,7 @@ Defines a Smart Home / Industrial IoT edge deployment with:
 """
 
 import logging
+import re
 import sys
 from typing import Any, Dict, List
 
@@ -124,6 +125,15 @@ class IoTTopology(Topo):
 topos = {"iot_topo": (lambda: IoTTopology())}
 
 
+def _has_drop_rule(flow_dump: str, host_ip: str) -> bool:
+    """Return True if flow_dump contains an active drop rule matching exact host_ip."""
+    pattern = re.compile(rf"\bnw_src={re.escape(host_ip)}(?:[,\s]|$)")
+    for line in flow_dump.splitlines():
+        if "actions=drop" in line and pattern.search(line):
+            return True
+    return False
+
+
 class IoTCLI(CLI):
     """
     Enhanced Mininet CLI for IoT Edge testbed with automated ML defense inspection.
@@ -166,7 +176,7 @@ class IoTCLI(CLI):
             # Query switch s1 flow table directly for active DROP rules
             s1 = self.mn.get("s1")
             flow_dump = s1.cmd("ovs-ofctl dump-flows s1 -O OpenFlow13") if s1 else ""
-            is_blocked = (f"nw_src={host_ip}" in flow_dump and "actions=drop" in flow_dump)
+            is_blocked = _has_drop_rule(flow_dump, host_ip)
 
             if is_blocked:
                 print(f"Defense Status: FLAGGED (DDoS Attack)")
@@ -253,7 +263,7 @@ class IoTCLI(CLI):
         for h in self.mn.hosts:
             ip = h.IP()
             role = roles.get(h.name, "Host")
-            is_blocked = (f"nw_src={ip}" in flow_dump and "actions=drop" in flow_dump)
+            is_blocked = _has_drop_rule(flow_dump, ip)
             if ip == "10.0.0.100":
                 status = "PROTECTED GATEWAY"
             elif is_blocked:

@@ -90,6 +90,7 @@ cover/
 .idea/
 *.swp
 .DS_Store
+._*
 Thumbs.db
 desktop.ini
 *.log
@@ -105,6 +106,8 @@ mid_sem/
 *diagnostics*
 *_diagnostics_*
 
-# Temporary and demo monitoring runs
+# Temporary, staging, and generated mirror bundles
+Evaluations/
+adaptive_monitoring/plots2/
 adaptive_monitoring/results/interactive_demo/
-adaptive_monitoring/results/*_rep*/
+adaptive_monitoring/results/smoke_*/

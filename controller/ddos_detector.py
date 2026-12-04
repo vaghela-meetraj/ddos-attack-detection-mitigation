@@ -1,26 +1,37 @@
 #!/usr/bin/env python3
 """
-Ryu OpenFlow 1.3 SDN Application: Real-Time ML-Based DDoS Detection & Mitigation.
-Loads the champion Mininet-trained LightGBM model, runs real-time flow inference
-every 5-second polling cycle, and pushes proactive OpenFlow DROP rules to switch s1.
+Ryu OpenFlow 1.3 SDN Application: Real-Time ML-Based DDoS Detection & Mitigation
+with Adaptive SDN Monitoring on the IoT Edge Topology.
+Loads the champion Mininet-trained LightGBM model, dynamically adapts its
+polling interval (adaptive / threshold / fixed) using OpenFlow signals, and
+pushes proactive OpenFlow DROP rules to switch s1.
 Python 3.9 compatible.
 """
 
+import csv
+from datetime import datetime, timezone
 import json
 import logging
 import os
+import resource
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import joblib
 import numpy as np
+import yaml
 
 # Ensure root is in sys.path
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from adaptive_monitoring.logic import (
+    adaptive_interval,
+    fixed_interval,
+    threshold_interval,
+)
 from controller.ryu_apps.stats_collector import (
     KAGGLE_FEATURE_COLUMNS,
     StatsCollectorApp,
@@ -34,7 +45,10 @@ from mitigation.flow_rules import (
     get_active_blocks,
     install_drop_rule,
     is_ip_blocked,
+    remove_drop_rule,
 )
+
+IOT_ADM_CONFIG_PATH: str = "/tmp/iot_adm_config.json"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -52,6 +66,131 @@ PROTOCOL_MAP: Dict[str, int] = {
     "UDP": 2,
     "OTHER": -1,
 }
+
+
+def load_adaptive_config(root_dir: str = ROOT) -> Dict[str, Any]:
+    """Load adaptive monitoring parameters from configs/config.yaml."""
+    defaults: Dict[str, Any] = {
+        "strategy": "adaptive",
+        "min_interval_sec": 0.25,
+        "max_interval_sec": 2.0,
+        "ref_capacity_mbps": 10.0,
+        "packetin_scale": 50.0,
+        "flow_scale": 200.0,
+        "ewma_alpha": 0.5,
+        "results_dir": "artifacts/iot_adaptive",
+    }
+    cfg_path = os.path.join(root_dir, "configs", "config.yaml")
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                loaded = yaml.safe_load(fh) or {}
+            defaults.update(loaded.get("adaptive_monitoring", {}) or {})
+        except Exception as exc:
+            logger.warning("Failed to load adaptive_monitoring config: %s", exc)
+    return defaults
+
+
+def compute_iot_urgency_signal(
+    rows: List[Dict[str, Any]],
+    packetins: int,
+    n_flows: int,
+    attacks_in_poll: int = 0,
+    ref_capacity_mbps: float = 10.0,
+    packetin_scale: float = 50.0,
+    flow_scale: float = 200.0,
+) -> Tuple[float, float, float, float]:
+    """Compute normalized [0, 1] switch stress signal from OpenFlow telemetry.
+
+    Excludes flows involving already-blocked attacker IPs (src or dst) and idle
+    stale table entries (dur > 2s with zero packet rate) so post-mitigation
+    stress relaxes instead of staying pinned until OpenFlow idle_timeout expiry.
+
+    Returns (signal, port_util, packetin_stress, flow_stress).
+    """
+    max_kbps = 0.0
+    effective_flows = 0
+    for row in rows:
+        raw_kbps = row.get("tot_kbps", 0.0)
+        try:
+            val = float(raw_kbps) if raw_kbps != "" and raw_kbps is not None else 0.0
+        except (ValueError, TypeError):
+            val = 0.0
+        if val > max_kbps:
+            max_kbps = val
+
+        src_ip = str(row.get("src_ip", "")).strip()
+        dst_ip = str(row.get("dst_ip", "")).strip()
+        if (src_ip and is_ip_blocked(src_ip)) or (dst_ip and is_ip_blocked(dst_ip)):
+            continue
+
+        if ("dur" in row) or ("pktrate" in row):
+            try:
+                dur = float(row.get("dur", 0) or 0)
+            except (ValueError, TypeError):
+                dur = 0.0
+            try:
+                pktrate = float(row.get("pktrate", 0) or 0)
+            except (ValueError, TypeError):
+                pktrate = 0.0
+            if dur > 2.0 and pktrate <= 0.0:
+                continue
+
+        effective_flows += 1
+
+    if not rows:
+        effective_flows = max(0, int(n_flows))
+
+    port_util = min(1.0, max(0.0, max_kbps / max(0.001, ref_capacity_mbps * 1000.0)))
+    packetin_stress = min(1.0, max(0.0, float(packetins) / max(1.0, packetin_scale)))
+    flow_stress = min(1.0, max(0.0, float(effective_flows) / max(1.0, flow_scale)))
+    attack_boost = 1.0 if attacks_in_poll > 0 else 0.0
+    signal = min(1.0, max(port_util, packetin_stress, flow_stress, attack_boost))
+    return signal, port_util, packetin_stress, flow_stress
+
+
+def choose_iot_poll_interval(
+    strategy: str,
+    signal: float,
+    current_interval: float,
+    previous_ewma: Optional[float],
+    elapsed_sec: float,
+    below_count: int,
+    min_interval: float = 0.25,
+    max_interval: float = 2.0,
+    ewma_alpha: float = 0.5,
+) -> Tuple[float, Optional[float], float, int]:
+    """Select next polling interval for IoT switch monitoring.
+
+    Returns (next_interval, ewma, score, below_count).
+    """
+    if strategy == "fixed_5":
+        return fixed_interval(5.0), previous_ewma, signal, 0
+    if strategy == "fixed_2":
+        return fixed_interval(2.0), previous_ewma, signal, 0
+    if strategy == "fixed_1":
+        return fixed_interval(1.0), previous_ewma, signal, 0
+    if strategy == "fixed_0.5":
+        return fixed_interval(0.5), previous_ewma, signal, 0
+    if strategy == "threshold":
+        next_iv, next_below = threshold_interval(
+            signal,
+            current_interval,
+            below_count,
+            fast_interval=max(min_interval, 0.5),
+            slow_interval=max_interval,
+        )
+        return next_iv, previous_ewma, signal, next_below
+
+    next_iv, new_ewma, score = adaptive_interval(
+        utilization=signal,
+        previous_ewma=previous_ewma,
+        elapsed_sec=elapsed_sec,
+        alpha=ewma_alpha,
+        min_interval=min_interval,
+        max_interval=max_interval,
+    )
+    return next_iv, new_ewma, score, 0
 
 # Ryu event decorators / dispatcher stubs (fallback when Ryu is not in runtime)
 try:
@@ -82,6 +221,7 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._iot_ready: bool = False
         super(LiveDDoSDetectorApp, self).__init__(*args, **kwargs)
         self.name = "LiveDDoSDetectorApp"
 
@@ -118,6 +258,164 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
         self.total_attacks_detected: int = 0
         self.total_flows_inspected: int = 0
         self.last_alert_time: Dict[str, float] = {}
+        self.mitigation_events: List[Dict[str, Any]] = []
+
+        # Adaptive monitoring configuration & state
+        self.adm_cfg: Dict[str, Any] = load_adaptive_config(ROOT)
+        self.monitor_strategy: str = os.environ.get(
+            "IOT_MONITOR_STRATEGY", str(self.adm_cfg.get("strategy", "adaptive"))
+        )
+        self.min_interval_sec: float = float(self.adm_cfg.get("min_interval_sec", 0.25))
+        self.max_interval_sec: float = float(self.adm_cfg.get("max_interval_sec", 2.0))
+        self.ref_capacity_mbps: float = float(self.adm_cfg.get("ref_capacity_mbps", 10.0))
+        self.packetin_scale: float = float(self.adm_cfg.get("packetin_scale", 50.0))
+        self.flow_scale: float = float(self.adm_cfg.get("flow_scale", 200.0))
+        self.ewma_alpha: float = float(self.adm_cfg.get("ewma_alpha", 0.5))
+        self.adm_results_root: str = os.path.join(
+            ROOT, str(self.adm_cfg.get("results_dir", "artifacts/iot_adaptive"))
+        )
+
+        self._ewma: Optional[float] = None
+        self._last_score: float = 0.0
+        self._below_count: int = 0
+        self._last_poll_mono: float = time.monotonic()
+        self.poll_sec = self._initial_interval_for(self.monitor_strategy)
+
+        # Managed experiment handshake state (/tmp/iot_adm_config.json)
+        self._iot_run_id: Optional[str] = None
+        self._iot_run_start_mono: float = time.monotonic()
+        self._iot_cpu_start: float = self._read_cpu_seconds()
+        self._iot_poll_count: int = 0
+        self._iot_intervals: List[float] = []
+        self._iot_csv_path: Optional[str] = None
+        self._iot_summary_path: Optional[str] = None
+        self._last_adm_mtime: Optional[float] = None
+        self._cached_adm_cfg: Optional[Dict[str, Any]] = None
+        self._iot_ready = True
+
+        logger.info(
+            "IoT Monitoring Strategy=%s (min=%.2fs, max=%.2fs, initial_poll=%.2fs)",
+            self.monitor_strategy,
+            self.min_interval_sec,
+            self.max_interval_sec,
+            self.poll_sec,
+        )
+
+    @staticmethod
+    def _read_cpu_seconds() -> float:
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        return float(usage.ru_utime + usage.ru_stime)
+
+    def _initial_interval_for(self, strategy: str) -> float:
+        if strategy == "fixed_5":
+            return 5.0
+        if strategy == "fixed_1":
+            return 1.0
+        if strategy == "fixed_0.5":
+            return 0.5
+        return self.max_interval_sec
+
+    def _load_runtime_adm_config(self) -> Optional[Dict[str, Any]]:
+        if not os.path.isfile(IOT_ADM_CONFIG_PATH):
+            return None
+        try:
+            mtime = os.path.getmtime(IOT_ADM_CONFIG_PATH)
+            if getattr(self, "_last_adm_mtime", None) == mtime and getattr(self, "_cached_adm_cfg", None) is not None:
+                return self._cached_adm_cfg
+            with open(IOT_ADM_CONFIG_PATH, "r", encoding="utf-8") as fh:
+                cfg = json.load(fh)
+            self._last_adm_mtime = mtime
+            self._cached_adm_cfg = cfg
+            return cfg
+        except (OSError, ValueError):
+            return None
+
+    def _begin_iot_run(self, cfg: Dict[str, Any]) -> None:
+        """Reset counters, switch blocks, and CSV logs for a new managed IoT run."""
+        self._iot_run_id = str(cfg["run_id"])
+        self.monitor_strategy = str(cfg.get("strategy", self.monitor_strategy))
+        self.poll_sec = self._initial_interval_for(self.monitor_strategy)
+        self._ewma = None
+        self._last_score = 0.0
+        self._below_count = 0
+        self._last_poll_mono = float(cfg.get("start_mono", time.monotonic()))
+        self._iot_run_start_mono = self._last_poll_mono
+        self._iot_cpu_start = self._read_cpu_seconds()
+        self._iot_poll_count = 0
+        self._iot_intervals = []
+        self.mitigation_events = []
+        self.total_attacks_detected = 0
+        self.total_flows_inspected = 0
+        self.stats_requests_sent = 0
+        self.stats_replies_received = 0
+        self.engine.prev_flow_stats.clear()
+        self.engine.port_stats_cache.clear()
+        self.engine.packetin_counter = 0
+
+        # Clear active drop rules from previous run cleanly
+        for blocked_ip in list(get_active_blocks().keys()):
+            for dp in list(self.datapaths.values()):
+                remove_drop_rule(dp, blocked_ip)
+        clear_all_blocks()
+
+        run_dir = os.path.join(self.adm_results_root, self._iot_run_id)
+        os.makedirs(run_dir, exist_ok=True)
+        try:
+            os.chmod(self.adm_results_root, 0o777)
+            os.chmod(run_dir, 0o777)
+        except OSError:
+            pass
+
+        self._iot_csv_path = os.path.join(run_dir, "controller_samples.csv")
+        self._iot_summary_path = os.path.join(run_dir, "controller_summary.json")
+        with open(self._iot_csv_path, "w", newline="", encoding="utf-8") as fh:
+            csv.writer(fh).writerow([
+                "timestamp_utc",
+                "elapsed_sec",
+                "strategy",
+                "active_flows",
+                "packetins",
+                "urgency_signal",
+                "port_util",
+                "packetin_stress",
+                "flow_stress",
+                "score",
+                "poll_interval_sec",
+                "attacks_in_poll",
+                "stats_requests",
+                "stats_replies",
+                "total_messages",
+                "cpu_seconds",
+            ])
+        try:
+            os.chmod(self._iot_csv_path, 0o666)
+        except OSError:
+            pass
+        logger.info(
+            "Managed IoT run started: %s (strategy=%s, poll=%.2fs)",
+            self._iot_run_id,
+            self.monitor_strategy,
+            self.poll_sec,
+        )
+
+    def _before_poll_cycle(self) -> bool:
+        """Respect /tmp/iot_adm_config.json standby/warmup when managed by runner."""
+        if not getattr(self, "_iot_ready", False):
+            return False
+        cfg = self._load_runtime_adm_config()
+        if cfg is None:
+            self._iot_run_id = None
+            return True
+
+        status = cfg.get("status")
+        rid = cfg.get("run_id")
+        if status == "running" and rid:
+            if rid != self._iot_run_id:
+                self._begin_iot_run(cfg)
+            return True
+
+        self._iot_run_id = None
+        return False
 
     @set_ev_cls(ofp_event.EventOFPPacketIn, MAIN_DISPATCHER) if RYU_PRESENT else (lambda f: f)
     def packet_in_handler(self, ev: Any) -> None:
@@ -214,6 +512,7 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
                 prob_attack = 1.0 if is_attack else 0.0
 
             if is_attack:
+                detect_perf = time.perf_counter()
                 self.total_attacks_detected += 1
                 proto = row.get("Protocol", "UNKNOWN")
 
@@ -237,8 +536,24 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
                     idle_timeout=60,
                     hard_timeout=120
                 )
+                mitigation_latency_ms = round((time.perf_counter() - detect_perf) * 1000.0, 4)
                 if success:
-                    logger.info("[MITIGATION] IP %s blocked at line rate on Switch %s", src_ip, dpid)
+                    logger.info(
+                        "[MITIGATION] IP %s blocked at line rate on Switch %s (rule_install=%.3f ms)",
+                        src_ip, dpid, mitigation_latency_ms
+                    )
+                    self.mitigation_events.append({
+                        "elapsed_sec": round(time.monotonic() - self._iot_run_start_mono, 3),
+                        "epoch_ts": now,
+                        "src_ip": src_ip,
+                        "dst_ip": dst_ip,
+                        "protocol": str(proto),
+                        "confidence": round(prob_attack, 4),
+                        "pktcount": pktcount,
+                        "pktrate": pktrate,
+                        "tot_kbps": tot_kbps,
+                        "mitigation_latency_ms": mitigation_latency_ms,
+                    })
 
     @set_ev_cls(ofp_event.EventOFPFlowStatsReply, MAIN_DISPATCHER) if RYU_PRESENT else (lambda f: f)
     def flow_stats_reply_handler(self, ev: Any) -> None:
@@ -256,6 +571,7 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
 
         # All segments received — pop the buffer
         all_stats = self._flow_buf.pop(dpid, [])
+        self.stats_replies_received += 1
 
         # Filter out priority-0 (table-miss) rules and priority-65535 (our DROP rules)
         flows = [s for s in all_stats if 0 < getattr(s, "priority", 1) < 65535]
@@ -285,10 +601,93 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
             self.inspect_and_mitigate_flows(dpid=dpid, rows=rows, dp=dp)
         attacks_in_poll = self.total_attacks_detected - attacks_before
 
+        # Adapt polling interval using OpenFlow switch stress + ML attack feedback
+        now_mono = time.monotonic()
+        elapsed_since_last = max(0.001, now_mono - self._last_poll_mono)
+        self._last_poll_mono = now_mono
+
+        signal, port_util, pktin_stress, flow_stress = compute_iot_urgency_signal(
+            rows=rows,
+            packetins=packetins,
+            n_flows=len(flows),
+            attacks_in_poll=attacks_in_poll,
+            ref_capacity_mbps=self.ref_capacity_mbps,
+            packetin_scale=self.packetin_scale,
+            flow_scale=self.flow_scale,
+        )
+        next_interval, new_ewma, score, new_below = choose_iot_poll_interval(
+            strategy=self.monitor_strategy,
+            signal=signal,
+            current_interval=self.poll_sec,
+            previous_ewma=self._ewma,
+            elapsed_sec=elapsed_since_last,
+            below_count=self._below_count,
+            min_interval=self.min_interval_sec,
+            max_interval=self.max_interval_sec,
+            ewma_alpha=self.ewma_alpha,
+        )
+        self.poll_sec = next_interval
+        self._ewma = new_ewma
+        self._last_score = score
+        self._below_count = new_below
+
+        # Persist managed experiment sample and summary
+        if self._iot_run_id and self._iot_csv_path:
+            self._iot_poll_count += 1
+            self._iot_intervals.append(next_interval)
+            cpu_sec = max(0.0, self._read_cpu_seconds() - self._iot_cpu_start)
+            run_elapsed = round(now_mono - self._iot_run_start_mono, 3)
+            total_msgs = self.stats_requests_sent + self.stats_replies_received
+            try:
+                with open(self._iot_csv_path, "a", newline="", encoding="utf-8") as fh:
+                    csv.writer(fh).writerow([
+                        datetime.now(timezone.utc).isoformat(),
+                        run_elapsed,
+                        self.monitor_strategy,
+                        len(flows),
+                        packetins,
+                        round(signal, 5),
+                        round(port_util, 5),
+                        round(pktin_stress, 5),
+                        round(flow_stress, 5),
+                        round(score, 5),
+                        round(next_interval, 4),
+                        attacks_in_poll,
+                        self.stats_requests_sent,
+                        self.stats_replies_received,
+                        total_msgs,
+                        round(cpu_sec, 5),
+                    ])
+                if self._iot_summary_path:
+                    summary = {
+                        "run_id": self._iot_run_id,
+                        "strategy": self.monitor_strategy,
+                        "poll_count": self._iot_poll_count,
+                        "avg_poll_interval_sec": round(
+                            sum(self._iot_intervals) / max(1, len(self._iot_intervals)), 4
+                        ),
+                        "stats_requests": self.stats_requests_sent,
+                        "stats_replies": self.stats_replies_received,
+                        "total_messages": total_msgs,
+                        "cpu_seconds": round(cpu_sec, 5),
+                        "total_attacks_detected": self.total_attacks_detected,
+                        "total_flows_inspected": self.total_flows_inspected,
+                        "blocked_ips": sorted(list(get_active_blocks().keys())),
+                        "mitigation_events": self.mitigation_events,
+                    }
+                    with open(self._iot_summary_path, "w", encoding="utf-8") as sfh:
+                        json.dump(summary, sfh, indent=2)
+                    os.chmod(self._iot_summary_path, 0o666)
+            except OSError as exc:
+                logger.error("Failed writing IoT adaptive telemetry: %s", exc)
+
         # Periodic status when traffic is normal
         if attacks_in_poll == 0:
             now_str = time.strftime("%H:%M:%S")
-            logger.info("[%s] Switch s%s: %d active flows, traffic normal", now_str, dpid, len(flows))
+            logger.info(
+                "[%s] Switch s%s: %d active flows, strategy=%s, signal=%.2f, next_poll=%.2fs",
+                now_str, dpid, len(flows), self.monitor_strategy, signal, self.poll_sec
+            )
 
 
 # Selftest / CLI demonstration when executed directly

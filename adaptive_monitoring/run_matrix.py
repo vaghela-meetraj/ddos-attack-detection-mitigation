@@ -40,7 +40,14 @@ def clean_mininet() -> None:
         pass
 
 
-def run_experiment_cell(run_id: str, strategy: str, pattern: str, duration: int = 45) -> bool:
+def run_experiment_cell(
+    run_id: str,
+    strategy: str,
+    pattern: str,
+    duration: int = 30,
+    capacity_mbps: float = 10.0,
+    burst_duration: int = None,
+) -> bool:
     """Execute a single test cell via run_experiment.py with inter-cell stabilization."""
     clean_mininet()
     time.sleep(2.0)
@@ -51,8 +58,11 @@ def run_experiment_cell(run_id: str, strategy: str, pattern: str, duration: int 
         "--run-id", run_id,
         "--strategy", strategy,
         "--pattern", pattern,
-        "--duration", str(duration)
+        "--duration", str(duration),
+        "--capacity-mbps", str(capacity_mbps),
     ]
+    if burst_duration is not None:
+        cmd.extend(["--burst-duration", str(burst_duration)])
 
     print("\n---------------------------------------------------------------------------")
     print("Running Cell: %s (Strategy: %s, Traffic: %s, Duration: %ds)" % (
@@ -79,6 +89,9 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", help="Force re-run even if cell manifest.json already exists")
     parser.add_argument("--repeats", type=int, default=1, help="Number of repetitions per cell (default: 1, use 3 for repeats)")
     parser.add_argument("--duration", type=int, default=30, help="Per-experiment duration in seconds (default: 30)")
+    parser.add_argument("--capacity-mbps", type=float, default=10.0, help="Bottleneck link capacity in Mbps (default: 10.0)")
+    parser.add_argument("--burst-duration", type=int, default=None, help="Override burst duration in seconds")
+    parser.add_argument("--sweep", action="store_true", help="Include parameter sweeps (5/20 Mbps capacity and 4s/12s burst duration)")
     args = parser.parse_args()
 
     if os.geteuid() != 0:
@@ -89,13 +102,23 @@ def main() -> None:
     strats = FULL_STRATEGIES if args.full else CORE_STRATEGIES
     cells = []
     if args.smoke:
-        cells = [("smoke_burst_adaptive", "adaptive", "burst")]
+        cells = [("smoke_burst_adaptive", "adaptive", "burst", args.capacity_mbps, args.burst_duration)]
     else:
+        cap_tag = "" if abs(args.capacity_mbps - 10.0) < 1e-6 else ("_cap%g" % args.capacity_mbps)
+        bd_tag = "" if args.burst_duration is None else ("_bd%d" % args.burst_duration)
         for rep in range(1, max(1, args.repeats) + 1):
+            rep_tag = "" if args.repeats == 1 else f"_rep{rep}"
             for pat in TRAFFIC_PATTERNS:
                 for strat in strats:
-                    run_id = f"{pat}_{strat}" if args.repeats == 1 else f"{pat}_{strat}_rep{rep}"
-                    cells.append((run_id, strat, pat))
+                    run_id = f"{pat}_{strat}{cap_tag}{bd_tag}{rep_tag}"
+                    cells.append((run_id, strat, pat, args.capacity_mbps, args.burst_duration))
+        if args.sweep:
+            for sweep_cap in (5.0, 20.0):
+                for strat in CORE_STRATEGIES:
+                    cells.append((f"burst_{strat}_cap{int(sweep_cap)}", strat, "burst", sweep_cap, None))
+            for sweep_bd in (4, 12):
+                for strat in CORE_STRATEGIES:
+                    cells.append((f"burst_{strat}_bd{sweep_bd}", strat, "burst", 10.0, sweep_bd))
 
     total = len(cells)
     print("\n" + "#" * 75)
@@ -107,7 +130,7 @@ def main() -> None:
     completed = 0
     failed = 0
 
-    for idx, (run_id, strategy, pattern) in enumerate(cells, 1):
+    for idx, (run_id, strategy, pattern, cell_cap, cell_bd) in enumerate(cells, 1):
         manifest_file = os.path.join(ROOT, "results", run_id, "manifest.json")
         if not args.force and os.path.isfile(manifest_file) and os.path.getsize(manifest_file) > 50:
             print("\n---------------------------------------------------------------------------")
@@ -117,7 +140,7 @@ def main() -> None:
             continue
 
         print("\n[%d/%d] Starting experiment cell..." % (idx, total))
-        success = run_experiment_cell(run_id, strategy, pattern, args.duration)
+        success = run_experiment_cell(run_id, strategy, pattern, args.duration, cell_cap, cell_bd)
         if success:
             completed += 1
             print("[PASS] [%d/%d] Completed: %s" % (idx, total, run_id))

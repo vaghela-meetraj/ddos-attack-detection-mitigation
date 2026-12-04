@@ -5,7 +5,7 @@ from mininet.topo import Topo
 class AdaptiveTopo(Topo):
     """Create h1/h2 at s1, h3/h4 at s6, and two parallel switch paths."""
 
-    def build(self):
+    def build(self, bw_mbps: float = 10.0, delay: str = "2ms"):
         switches = {}
         for number in range(1, 7):
             name = "s%d" % number
@@ -18,11 +18,11 @@ class AdaptiveTopo(Topo):
             hosts[name] = self.addHost(name, ip=address)
         # Host links first ensure switch port numbering is deterministic.
         for switch, host in (("s1", "h1"), ("s1", "h2"), ("s6", "h3"), ("s6", "h4")):
-            self.addLink(switches[switch], hosts[host], bw=10, delay="2ms")
+            self.addLink(switches[switch], hosts[host], bw=bw_mbps, delay=delay)
         primary = (("s1", "s2"), ("s2", "s3"), ("s3", "s6"))
         alternate = (("s1", "s4"), ("s4", "s5"), ("s5", "s6"))
         for left, right in primary + alternate:
-            self.addLink(switches[left], switches[right], bw=10, delay="2ms")
+            self.addLink(switches[left], switches[right], bw=bw_mbps, delay=delay)
 
 
 topos = {"adaptive": lambda: AdaptiveTopo()}

@@ -1,0 +1,14 @@
+{
+  "run_id": "benign_fixed_1",
+  "strategy": "fixed_1",
+  "poll_count": 40,
+  "avg_poll_interval_sec": 1.0,
+  "stats_requests": 80,
+  "stats_replies": 79,
+  "total_messages": 159,
+  "cpu_seconds": 0.73107,
+  "total_attacks_detected": 0,
+  "total_flows_inspected": 1041,
+  "blocked_ips": [],
+  "mitigation_events": []
+}

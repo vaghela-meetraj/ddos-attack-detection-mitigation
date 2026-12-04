@@ -64,12 +64,19 @@ class AdaptiveMonitor(app_manager.RyuApp):
         if not self.run_id:
             return
         now = time.time()
+        cap_mbps = 10.0
+        if getattr(self, "config", None):
+            try:
+                cap_mbps = float(self.config.get("capacity_mbps", 10.0) or 10.0)
+            except (TypeError, ValueError):
+                cap_mbps = 10.0
+        cap_bps = max(1000.0, cap_mbps * 1000000.0)
         for stat in event.msg.body:
             if event.msg.datapath.id == 2 and stat.port_no == 2:
                 current = (stat.rx_bytes + stat.tx_bytes)
                 if self.counters is not None and now > self.counter_time:
                     delta = max(0, current - self.counters)
-                    self.util = min(2.0, delta * 8.0 / (now - self.counter_time) / CAPACITY_BPS)
+                    self.util = min(2.0, delta * 8.0 / (now - self.counter_time) / cap_bps)
                 self.counters, self.counter_time = current, now
         self.state["replies"] += 1
 

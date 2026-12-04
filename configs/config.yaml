@@ -37,3 +37,13 @@ models:
     n_estimators: 100
     max_depth: 12
     random_state: 42
+
+adaptive_monitoring:
+  strategy: "adaptive"
+  min_interval_sec: 0.25
+  max_interval_sec: 2.0
+  ref_capacity_mbps: 10.0
+  packetin_scale: 50.0
+  flow_scale: 200.0
+  ewma_alpha: 0.5
+  results_dir: "artifacts/iot_adaptive"

@@ -610,6 +610,10 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
         # Per-datapath multipart FlowStats buffer
         self._flow_buf: Dict[int, List[Any]] = {}
 
+        # OpenFlow stats message accounting
+        self.stats_requests_sent: int = 0
+        self.stats_replies_received: int = 0
+
         self.engine = StatsFeatureEngine(
             output_dir="data/real_mininet",
             poll_sec=self.poll_sec,
@@ -647,19 +651,26 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
     # Polling loop
     # -----------------------------------------------------------------------
 
+    def _before_poll_cycle(self) -> bool:
+        """Hook called before each polling cycle; subclasses may pause or adapt interval."""
+        return True
+
     def _monitor_loop(self) -> None:
         """Green-thread loop: request FlowStats + PortStats on each switch."""
         while True:
-            for dp in list(self.datapaths.values()):
-                self._send_stats_request(dp)
+            should_poll = self._before_poll_cycle()
+            if should_poll:
+                for dp in list(self.datapaths.values()):
+                    self._send_stats_request(dp)
             if hub is not None:
-                hub.sleep(self.poll_sec)
+                hub.sleep(self.poll_sec if should_poll else 0.2)
 
     def _send_stats_request(self, dp: Any) -> None:
         parser = dp.ofproto_parser
         ofp = dp.ofproto
         dp.send_msg(parser.OFPFlowStatsRequest(dp))
         dp.send_msg(parser.OFPPortStatsRequest(dp, 0, ofp.OFPP_ANY))
+        self.stats_requests_sent += 2
 
     # -----------------------------------------------------------------------
     # Port stats reply — update bandwidth cache
@@ -670,6 +681,7 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
         msg = ev.msg
         dpid: int = msg.datapath.id
         now: float = time.time()
+        self.stats_replies_received += 1
         for stat in msg.body:
             if stat.port_no > 0xEF00:  # skip internal / special ports
                 continue
@@ -701,6 +713,7 @@ class StatsCollectorApp(app_manager.RyuApp):  # type: ignore
 
         # All segments received — pop the buffer and process
         all_stats = self._flow_buf.pop(dpid, [])
+        self.stats_replies_received += 1
 
         # Skip priority-0 (table-miss) entries in FlowStats rows and in `flows` count
         flows = [s for s in all_stats if getattr(s, "priority", 1) > 0]

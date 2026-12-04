@@ -1,0 +1,31 @@
+{
+  "run_id": "icmp_fixed_5",
+  "strategy": "fixed_5",
+  "attack_type": "icmp",
+  "attacker_ip": "10.0.0.13",
+  "duration_sec": 40,
+  "attack_onset_sec": 15.038,
+  "first_detect_sec": 15.099,
+  "detection_latency_sec": 0.061,
+  "mitigation_rule_install_ms": 0.4274,
+  "stats_requests": 18,
+  "stats_replies": 17,
+  "total_messages": 35,
+  "poll_count": 9,
+  "avg_poll_interval_sec": 5.0,
+  "cpu_seconds": 0.20982,
+  "true_positives": 1,
+  "false_positives": 0,
+  "false_positive_ips": [],
+  "attacker_blocked": true,
+  "ovs_blocked_ips": [
+    "10.0.0.13"
+  ],
+  "ovs_dropped_packets": 19370,
+  "ovs_dropped_bytes": 813540,
+  "attack_ping_loss_pct": 100.0,
+  "sensor_ping_loss_pct": 0.0,
+  "sensor_ping_avg_rtt_ms": 12.448,
+  "sensor_iperf_kbps": 99.4,
+  "sensor_iperf_loss_pct": 0.0
+}

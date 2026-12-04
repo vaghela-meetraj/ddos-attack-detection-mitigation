@@ -1,50 +1,50 @@
 {
   "LightGBM": {
-    "model_path": "C:\\Users\\Meetraj\\Desktop\\ddos python\\artifacts/mininet\\lightgbm.joblib",
-    "model_size_kb": 338.26,
-    "train_time_sec": 0.126,
-    "latency_ms": 0.5617,
+    "model_path": "/home/meetu/ddos-attack-detection-mitigation/artifacts/mininet/lightgbm.joblib",
+    "model_size_kb": 337.29,
+    "train_time_sec": 0.194,
+    "latency_ms": 0.1524,
     "validation_metrics": {
-      "accuracy": 0.6995562215434269,
-      "precision": 0.9983598284128186,
-      "recall": 0.6034469610310379,
-      "f1": 0.7522220637863016,
-      "fpr": 0.003067484662576687,
-      "fnr": 0.3965530389689621,
-      "roc_auc": 0.9883947918926086,
-      "pr_auc": 0.9953657837562248,
-      "tp": 7913,
-      "fp": 13,
-      "tn": 4225,
-      "fn": 5200
+      "accuracy": 0.9979109867931877,
+      "precision": 1.0,
+      "recall": 0.9965279821102807,
+      "f1": 0.9982609720871283,
+      "fpr": 0.0,
+      "fnr": 0.003472017889719296,
+      "roc_auc": 0.9992036014829634,
+      "pr_auc": 0.9996692017964939,
+      "tp": 16934,
+      "fp": 0,
+      "tn": 11250,
+      "fn": 59
     },
     "test_unseen_metrics": {
-      "accuracy": 0.7246402593295382,
-      "precision": 0.9125289076316148,
-      "recall": 0.5147922182571659,
-      "f1": 0.6582439957804872,
-      "fpr": 0.05242346418817007,
-      "fnr": 0.48520778174283413,
-      "roc_auc": 0.9447717950111655,
-      "pr_auc": 0.9288815135489856,
-      "tp": 13416,
-      "fp": 1286,
-      "tn": 23245,
-      "fn": 12645
+      "accuracy": 0.9603043939560238,
+      "precision": 0.9698334595003785,
+      "recall": 0.949140613424211,
+      "f1": 0.959375468024562,
+      "fpr": 0.028803758583303217,
+      "fnr": 0.050859386575789006,
+      "roc_auc": 0.9752353994217671,
+      "pr_auc": 0.9763963352284147,
+      "tp": 25623,
+      "fp": 797,
+      "tn": 26873,
+      "fn": 1373
     },
     "full_live_metrics": {
-      "accuracy": 0.8459644520972297,
-      "precision": 0.9814529255546989,
-      "recall": 0.7938995657396286,
-      "f1": 0.8777694065967744,
-      "fpr": 0.03445714740444043,
-      "fnr": 0.20610043426037142,
-      "roc_auc": 0.9751219148360103,
-      "pr_auc": 0.9864955811036034,
-      "tp": 68739,
-      "fp": 1299,
-      "tn": 36400,
-      "fn": 17845
+      "accuracy": 0.9880737724653422,
+      "precision": 0.993809420244827,
+      "recall": 0.9889317431731579,
+      "f1": 0.9913645820016039,
+      "fpr": 0.01385605006954103,
+      "fnr": 0.011068256826842069,
+      "roc_auc": 0.9909249469523833,
+      "pr_auc": 0.9960519396878756,
+      "tp": 127947,
+      "fp": 797,
+      "tn": 56723,
+      "fn": 1432
     },
     "per_run_breakdown": {
       "run_01_sanity": {
@@ -90,34 +90,34 @@
         "fpr": 0.0
       },
       "run_12_mixed_multi": {
-        "f1": 0.7522,
-        "recall": 0.6034,
-        "precision": 0.9984,
-        "fpr": 0.0045
-      },
-      "run_08_icmp_flood": {
-        "f1": 0.8235,
-        "recall": 0.875,
-        "precision": 0.7778,
-        "fpr": 0.0011
-      },
-      "run_09_icmp_smurf": {
-        "f1": 0.8333,
-        "recall": 0.8333,
-        "precision": 0.8333,
-        "fpr": 0.0004
-      },
-      "run_10_lowrate_pulsing": {
-        "f1": 0.6935,
-        "recall": 0.5308,
+        "f1": 0.9983,
+        "recall": 0.9965,
         "precision": 1.0,
         "fpr": 0.0
       },
+      "run_08_icmp_flood": {
+        "f1": 0.9167,
+        "recall": 0.9167,
+        "precision": 0.9167,
+        "fpr": 0.0004
+      },
+      "run_09_icmp_smurf": {
+        "f1": 0.9091,
+        "recall": 0.8333,
+        "precision": 1.0,
+        "fpr": 0.0
+      },
+      "run_10_lowrate_pulsing": {
+        "f1": 0.978,
+        "recall": 0.9575,
+        "precision": 0.9993,
+        "fpr": 0.0018
+      },
       "run_11_lowrate_slowloris": {
-        "f1": 0.6391,
-        "recall": 0.5054,
-        "precision": 0.8691,
-        "fpr": 0.1183
+        "f1": 0.9495,
+        "recall": 0.9448,
+        "precision": 0.9543,
+        "fpr": 0.0754
       },
       "sanity_benign": {
         "f1": 0.0,
@@ -127,72 +127,72 @@
       }
     },
     "feature_importances": {
-      "pktcount": 0.1263,
-      "bytecount": 0.125,
-      "tot_dur": 0.1123,
-      "flows": 0.0993,
-      "dur": 0.0793,
-      "packetins": 0.0697,
-      "rx_bytes": 0.0697,
-      "Protocol": 0.048,
-      "tx_bytes": 0.048,
-      "tx_kbps": 0.048,
-      "port_no": 0.043,
-      "Pairflow": 0.0383,
-      "dur_nsec": 0.0267,
-      "pktrate": 0.022,
-      "byteperflow": 0.0143,
-      "tot_kbps": 0.0137,
-      "rx_kbps": 0.0127,
-      "pktperflow": 0.0037
+      "pktcount": 0.1952,
+      "flows": 0.1346,
+      "bytecount": 0.0904,
+      "dur": 0.0881,
+      "rx_kbps": 0.0707,
+      "dur_nsec": 0.07,
+      "tot_dur": 0.0541,
+      "tx_bytes": 0.0456,
+      "rx_bytes": 0.0428,
+      "Protocol": 0.0411,
+      "tot_kbps": 0.0394,
+      "tx_kbps": 0.0354,
+      "Pairflow": 0.034,
+      "port_no": 0.0282,
+      "pktrate": 0.018,
+      "byteperflow": 0.0065,
+      "packetins": 0.0054,
+      "pktperflow": 0.0003
     }
   },
   "Random Forest": {
-    "model_path": "C:\\Users\\Meetraj\\Desktop\\ddos python\\artifacts/mininet\\random_forest.joblib",
-    "model_size_kb": 964.34,
-    "train_time_sec": 0.377,
-    "latency_ms": 14.3487,
+    "model_path": "/home/meetu/ddos-attack-detection-mitigation/artifacts/mininet/random_forest.joblib",
+    "model_size_kb": 725.6,
+    "train_time_sec": 1.191,
+    "latency_ms": 11.3476,
     "validation_metrics": {
-      "accuracy": 0.6853207307936142,
+      "accuracy": 0.9979818008001983,
       "precision": 1.0,
-      "recall": 0.5836193090825897,
-      "f1": 0.7370702109216989,
+      "recall": 0.9966456776319661,
+      "f1": 0.9983200212207846,
       "fpr": 0.0,
-      "fnr": 0.4163806909174102,
-      "roc_auc": 0.9983519303493533,
-      "pr_auc": 0.999406125945427,
-      "tp": 7653,
+      "fnr": 0.003354322368033896,
+      "roc_auc": 0.9995202495145061,
+      "pr_auc": 0.999750400958475,
+      "tp": 16936,
       "fp": 0,
-      "tn": 4238,
-      "fn": 5460
+      "tn": 11250,
+      "fn": 57
     },
     "test_unseen_metrics": {
-      "accuracy": 0.7284353257432005,
-      "precision": 0.9215243568691844,
-      "recall": 0.51682590844557,
-      "f1": 0.6622415615704206,
-      "fpr": 0.04675716440422323,
-      "fnr": 0.48317409155443,
-      "roc_auc": 0.9633313713040688,
-      "pr_auc": 0.9533407297137032,
-      "tp": 13469,
-      "fp": 1147,
-      "tn": 23384,
-      "fn": 12592
+      "accuracy": 0.9596824351516482,
+      "precision": 0.9710084352914355,
+      "recall": 0.9466217217365536,
+      "f1": 0.9586600142551674,
+      "fpr": 0.027574990964943983,
+      "fnr": 0.05337827826344644,
+      "roc_auc": 0.9872735680286304,
+      "pr_auc": 0.9851821842205186,
+      "tp": 25555,
+      "fp": 763,
+      "tn": 26907,
+      "fn": 1441
     },
     "full_live_metrics": {
-      "accuracy": 0.8455138675442337,
-      "precision": 0.983524684270953,
-      "recall": 0.7915088238011642,
-      "f1": 0.8771310090615881,
-      "fpr": 0.030451736120321492,
-      "fnr": 0.2084911761988358,
-      "roc_auc": 0.9901413620564946,
-      "pr_auc": 0.9952370819189023,
-      "tp": 68532,
-      "fp": 1148,
-      "tn": 36551,
-      "fn": 18052
+      "accuracy": 0.9879025569960246,
+      "precision": 0.9940689033301203,
+      "recall": 0.9884216140177309,
+      "f1": 0.9912372152870094,
+      "fpr": 0.013264951321279556,
+      "fnr": 0.011578385982269148,
+      "roc_auc": 0.9984980806086841,
+      "pr_auc": 0.9993302455600256,
+      "tp": 127881,
+      "fp": 763,
+      "tn": 56757,
+      "fn": 1498
     },
     "per_run_breakdown": {
       "run_01_sanity": {
@@ -210,8 +210,8 @@
       "run_04_syn_flood_high": {
         "f1": 1.0,
         "recall": 1.0,
-        "precision": 0.9999,
-        "fpr": 0.0013
+        "precision": 1.0,
+        "fpr": 0.0
       },
       "run_05_syn_flood_mod": {
         "f1": 1.0,
@@ -238,34 +238,34 @@
         "fpr": 0.0
       },
       "run_12_mixed_multi": {
-        "f1": 0.7371,
-        "recall": 0.5836,
+        "f1": 0.9983,
+        "recall": 0.9966,
         "precision": 1.0,
         "fpr": 0.0
       },
       "run_08_icmp_flood": {
-        "f1": 0.8837,
-        "recall": 0.7917,
+        "f1": 0.9333,
+        "recall": 0.875,
         "precision": 1.0,
         "fpr": 0.0
       },
       "run_09_icmp_smurf": {
-        "f1": 0.6667,
-        "recall": 0.5,
+        "f1": 0.5,
+        "recall": 0.3333,
         "precision": 1.0,
         "fpr": 0.0
       },
       "run_10_lowrate_pulsing": {
-        "f1": 0.6939,
-        "recall": 0.5313,
-        "precision": 1.0,
-        "fpr": 0.0
+        "f1": 0.9749,
+        "recall": 0.9517,
+        "precision": 0.9993,
+        "fpr": 0.0018
       },
       "run_11_lowrate_slowloris": {
-        "f1": 0.645,
-        "recall": 0.5085,
-        "precision": 0.8817,
-        "fpr": 0.1061
+        "f1": 0.9504,
+        "recall": 0.9448,
+        "precision": 0.956,
+        "fpr": 0.0723
       },
       "sanity_benign": {
         "f1": 0.0,
@@ -275,24 +275,24 @@
       }
     },
     "feature_importances": {
-      "bytecount": 0.2598,
-      "byteperflow": 0.2213,
-      "pktcount": 0.1579,
-      "flows": 0.1358,
-      "Protocol": 0.056,
-      "port_no": 0.0331,
-      "rx_bytes": 0.0276,
-      "tot_kbps": 0.0262,
-      "tot_dur": 0.0141,
-      "dur": 0.0134,
-      "tx_bytes": 0.0129,
-      "packetins": 0.012,
-      "rx_kbps": 0.0111,
-      "tx_kbps": 0.0111,
-      "Pairflow": 0.0052,
-      "pktrate": 0.0014,
-      "dur_nsec": 0.0007,
-      "pktperflow": 0.0004
+      "bytecount": 0.2866,
+      "byteperflow": 0.2177,
+      "flows": 0.1925,
+      "pktcount": 0.1075,
+      "rx_kbps": 0.0467,
+      "tot_kbps": 0.0296,
+      "packetins": 0.0248,
+      "tx_bytes": 0.0223,
+      "port_no": 0.0192,
+      "tx_kbps": 0.0173,
+      "rx_bytes": 0.0111,
+      "tot_dur": 0.0102,
+      "Protocol": 0.0066,
+      "dur": 0.0049,
+      "Pairflow": 0.0011,
+      "pktrate": 0.0008,
+      "pktperflow": 0.0005,
+      "dur_nsec": 0.0005
     }
   }
 }

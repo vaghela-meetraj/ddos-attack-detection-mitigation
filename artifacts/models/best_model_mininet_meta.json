@@ -21,12 +21,12 @@
     "tot_kbps"
   ],
   "threshold": 0.5,
-  "full_f1": 0.8777694065967744,
-  "full_recall": 0.7938995657396286,
-  "full_precision": 0.9814529255546989,
-  "full_fpr": 0.03445714740444043,
-  "latency_ms": 0.5617,
-  "train_time_sec": 0.126,
-  "model_size_kb": 338.26,
-  "created_at": "2026-10-29T16:13:23Z"
+  "full_f1": 0.9913645820016039,
+  "full_recall": 0.9889317431731579,
+  "full_precision": 0.993809420244827,
+  "full_fpr": 0.01385605006954103,
+  "latency_ms": 0.1524,
+  "train_time_sec": 0.194,
+  "model_size_kb": 337.29,
+  "created_at": "2026-12-04T17:38:54Z"
 }
