@@ -1,6 +1,6 @@
 # Phase 1.5 live validation summary
 
-Input: /home/meetraj/ddos-attack-detection-mitigation/data/real_mininet
+Input: data/real_mininet
 Runs: 13 | rows: 124283 | manifest-positive rows: 86584
 
 ## Preprocessing

@@ -136,9 +136,9 @@ def package_evaluations(
 
     # 2. Track 2: Adaptive Congestion Monitoring (B.Tech Proposal Baseline)
     t2_dir = os.path.join(eval_root, "02_Adaptive_Congestion_Monitoring")
-    t2_plots_src = os.path.join(track2_dir, "plots2")
+    t2_plots_src = os.path.join(track2_dir, "plots")
     if not os.path.isdir(t2_plots_src) or not os.listdir(t2_plots_src):
-        t2_plots_src = os.path.join(track2_dir, "plots")
+        t2_plots_src = os.path.join(track2_dir, "plots2")
     t2_files = _copy_matching_files(t2_plots_src, os.path.join(t2_dir, "plots"), (".png",))
     t2_summary = _copy_matching_files(t2_plots_src, t2_dir, (".md",))
     t2_runs = _copy_run_proofs(

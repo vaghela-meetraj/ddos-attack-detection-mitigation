@@ -9,14 +9,26 @@ env/
 .env.*
 
 # Large datasets and intermediate files
-data/raw/*.csv
-data/processed/*.csv
-data/processed/kaggle/*.csv
-data/processed/mininet/*.csv
+data/**/*.csv
+data/**/*.parquet
+data/**/*.feather
+data/**/*.npy
+data/**/*.npz
+data/**/*.h5
 data/real_mininet/*
-!data/real_mininet/.gitkeep
+!data/**/.gitkeep
+!data/**/README.md
 /*.csv
-/*.joblib
+
+# SDN / Mininet / Ryu captures and runtime state
+*.pcap
+*.pcapng
+*.cap
+*.ovsdb
+*.pid
+*.sock
+mn_*.log
+ryu*.log
 
 # Archives and backup bundles
 *.tar.gz
@@ -25,11 +37,15 @@ data/real_mininet/*
 *.zip
 *.gz
 
-# Ignore all model pickles EXCEPT the final champion (if you want to keep the best one online, you can uncomment it)
+# Ignore trained model binaries EXCEPT the canonical champion artifacts
 *.pkl
+*.joblib
+*.onnx
+*.pt
+*.pth
 ml/models/results/*.pkl
-# !artifacts/kaggle/best_model.joblib
-# !artifacts/kaggle/best_model_meta.json
+!artifacts/models/best_model_mininet.joblib
+!artifacts/kaggle/best_model.joblib
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -83,6 +99,9 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
 cover/
 
 # IDE and OS files
@@ -97,6 +116,7 @@ desktop.ini
 *.tmp
 *.bak
 *.orig
+*~
 
 # Mid-sem and temporary snapshots
 mid_sem/
@@ -109,5 +129,15 @@ mid_sem/
 # Temporary, staging, and generated mirror bundles
 Evaluations/
 adaptive_monitoring/plots2/
-adaptive_monitoring/results/interactive_demo/
-adaptive_monitoring/results/smoke_*/
+adaptive_monitoring/results/
+artifacts/iot_adaptive/*/controller_samples.csv
+artifacts/iot_adaptive/*/manifest.json
+
+# Internal AI assistant configs and execution logs
+AGENTS.md
+GEMINI.md
+.claude/
+.cursor/
+.gemini/
+PROJECT_CONTEXT_REPORT.md
+docs/PHASE_1_5_EXECUTION_LOG.md

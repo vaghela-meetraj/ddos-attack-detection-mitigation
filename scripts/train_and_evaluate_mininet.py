@@ -169,7 +169,8 @@ def train_and_evaluate():
                 importances = {k: round(v / tot, 4) for k, v in sorted(importances.items(), key=lambda x: x[1], reverse=True)}
 
         results[name] = {
-            "model_path": model_path,
+            "model_path": os.path.relpath(model_path, ROOT),
+            "_abs_model_path": model_path,
             "model_size_kb": model_size_kb,
             "train_time_sec": train_time,
             "latency_ms": latency_ms,
@@ -191,7 +192,9 @@ def train_and_evaluate():
     logger.info("Champion Model Selected: %s", best_name)
 
     # Save champion to best_model_mininet.joblib in artifacts/mininet and artifacts/models
-    champion_model = joblib.load(results[best_name]["model_path"])
+    champion_model = joblib.load(results[best_name].pop("_abs_model_path"))
+    for res in results.values():
+        res.pop("_abs_model_path", None)
     champ_path1 = os.path.join(artifacts_dir, "best_model_mininet.joblib")
     champ_path2 = os.path.join(models_dir, "best_model_mininet.joblib")
     joblib.dump(champion_model, champ_path1)

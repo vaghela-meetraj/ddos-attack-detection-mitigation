@@ -247,3 +247,9 @@ The test suite validates data schemas, feature extraction calculations, OpenFlow
 pytest tests adaptive_monitoring/tests
 ```
 Expected output: **69 passed in ~1.5s**.
+
+---
+
+## Ethical & Academic Use Disclaimer
+
+This repository—including the Mininet traffic and attack simulation utilities in `traffic_gen/`—is intended **strictly for academic research, defensive evaluation, and isolated testbed experimentation** (e.g., Mininet / localhost private networks). Do not deploy or execute traffic-generation scripts against external or production networks without explicit authorization.

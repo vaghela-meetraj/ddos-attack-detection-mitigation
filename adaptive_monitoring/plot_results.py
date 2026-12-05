@@ -242,19 +242,6 @@ def plot_pareto_tradeoff(df: pd.DataFrame, output_path: str) -> None:
         c = colors.get(strat, "#34495e")
         m = markers.get(strat, "o")
         size = 230 if strat == "adaptive" else 130
-        if row["n_runs"] > 1 and (row["msg_std"] > 0 or row["lat_std"] > 0):
-            ax.errorbar(
-                overhead,
-                latency,
-                xerr=row["msg_std"],
-                yerr=row["lat_std"],
-                fmt="none",
-                ecolor=c,
-                elinewidth=1.3,
-                capsize=4,
-                alpha=0.75,
-                zorder=4,
-            )
         ax.scatter(overhead, latency, color=c, marker=m, s=size, label=strat, zorder=5, edgecolor="black", linewidth=1.2)
         ox, oy = badge_offsets.get(strat, (12, 10))
         ax.annotate(
@@ -307,33 +294,27 @@ def plot_overhead_comparison(df: pd.DataFrame, output_path: str) -> None:
     for idx, pattern in enumerate(patterns):
         sub = summary[summary["pattern"] == pattern]
         vals = []
-        errs = []
         for s in present_strats:
             match = sub[sub["strategy"] == s]
             val = float(match["msg_mean"].iloc[0]) if not match.empty else 0.0
-            err = float(match["msg_std"].iloc[0]) if not match.empty else 0.0
             vals.append(val)
-            errs.append(err)
-            if val + err > max_val:
-                max_val = val + err
-        yerr_arg = errs if any(e > 0 for e in errs) else None
+            if val > max_val:
+                max_val = val
         bar_container = ax.bar(
             x + (idx - (len(patterns) - 1) / 2) * width,
             vals,
             width,
-            yerr=yerr_arg,
-            capsize=3 if yerr_arg else 0,
             label=pattern.capitalize(),
             color=pattern_colors.get(pattern, None),
             edgecolor="black",
             linewidth=0.8
         )
-        for bar, err in zip(bar_container, errs):
+        for bar in bar_container:
             h = bar.get_height()
             if h > 0:
                 ax.annotate(
                     f"{int(round(h))}",
-                    xy=(bar.get_x() + bar.get_width() / 2, h + err),
+                    xy=(bar.get_x() + bar.get_width() / 2, h),
                     xytext=(0, 3),
                     textcoords="offset points",
                     ha="center",
@@ -378,33 +359,27 @@ def plot_latency_comparison(df: pd.DataFrame, output_path: str) -> None:
     for idx, pat in enumerate(patterns):
         sub = lat_df[lat_df["pattern"] == pat]
         vals = []
-        errs = []
         for s in present_strats:
             match = sub[sub["strategy"] == s]
             val = float(match["lat_mean"].iloc[0]) if not match.empty else 0.0
-            err = float(match["lat_std"].iloc[0]) if not match.empty else 0.0
             vals.append(val)
-            errs.append(err)
-            if val + err > max_lat:
-                max_lat = val + err
-        yerr_arg = errs if any(e > 0 for e in errs) else None
+            if val > max_lat:
+                max_lat = val
         offset = (idx - (len(patterns) - 1) / 2) * width
         bars = ax.bar(
             x + offset,
             vals,
             width,
-            yerr=yerr_arg,
-            capsize=3 if yerr_arg else 0,
             color=pattern_colors.get(pat, "#2980b9"),
             label=pat.capitalize(),
             edgecolor="black",
             linewidth=0.8,
         )
-        for bar, lat, err in zip(bars, vals, errs):
+        for bar, lat in zip(bars, vals):
             if lat > 0:
                 ax.text(
                     bar.get_x() + bar.get_width() / 2,
-                    bar.get_height() + err + max(0.05, max_lat * 0.02),
+                    bar.get_height() + max(0.05, max_lat * 0.02),
                     f"{lat:.2f}s",
                     ha="center",
                     va="bottom",
@@ -426,8 +401,15 @@ def plot_latency_comparison(df: pd.DataFrame, output_path: str) -> None:
     print(f"Generated: {output_path}")
 
 
-def plot_network_performance(df: pd.DataFrame, output_path: str) -> None:
-    """Figure 5: Achieved Throughput and End-to-End Delay (Proposal Section 7)."""
+def _plot_metric_by_pattern(
+    df: pd.DataFrame,
+    col: str,
+    title: str,
+    ylabel: str,
+    fmt: str,
+    output_path: str,
+) -> None:
+    """Shared single-panel grouped bar chart by strategy and traffic pattern."""
     summary = summarize_runs(df)
     if summary.empty:
         return
@@ -437,72 +419,80 @@ def plot_network_performance(df: pd.DataFrame, output_path: str) -> None:
     patterns = [p for p in ("stable", "burst", "ramp") if p in summary["pattern"].unique()]
     pattern_colors = {"stable": "#3498db", "burst": "#e67e22", "ramp": "#9b59b6"}
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.8))
+    fig, ax = plt.subplots(figsize=(8.2, 5.0))
     x = np.arange(len(present_strats))
     width = 0.24
 
-    max_tp = 0.0
-    max_rtt = 0.0
+    max_val = 0.0
     for idx, pat in enumerate(patterns):
         sub = summary[summary["pattern"] == pat]
-        tps, tp_errs, rtts, rtt_errs = [], [], [], []
+        vals = []
         for s in present_strats:
             m = sub[sub["strategy"] == s]
-            tp = float(m["tp_mean"].iloc[0]) if (not m.empty and pd.notna(m["tp_mean"].iloc[0])) else 0.0
-            tpe = float(m["tp_std"].iloc[0]) if not m.empty else 0.0
-            rtt = float(m["rtt_mean"].iloc[0]) if not m.empty else 0.0
-            rtte = float(m["rtt_std"].iloc[0]) if not m.empty else 0.0
-            tps.append(tp)
-            tp_errs.append(tpe)
-            rtts.append(rtt)
-            rtt_errs.append(rtte)
-            max_tp = max(max_tp, tp + tpe)
-            max_rtt = max(max_rtt, rtt + rtte)
+            val = float(m[col].iloc[0]) if (not m.empty and pd.notna(m[col].iloc[0])) else 0.0
+            vals.append(val)
+            max_val = max(max_val, val)
 
         offset = (idx - (len(patterns) - 1) / 2) * width
-        b1 = ax1.bar(
-            x + offset, tps, width,
-            yerr=(tp_errs if any(e > 0 for e in tp_errs) else None),
-            capsize=3 if any(e > 0 for e in tp_errs) else 0,
-            color=pattern_colors.get(pat, "#34495e"), edgecolor="black", linewidth=0.8, label=pat.capitalize()
+        bars = ax.bar(
+            x + offset,
+            vals,
+            width,
+            color=pattern_colors.get(pat, "#34495e"),
+            edgecolor="black",
+            linewidth=0.8,
+            label=pat.capitalize(),
         )
-        b2 = ax2.bar(
-            x + offset, rtts, width,
-            yerr=(rtt_errs if any(e > 0 for e in rtt_errs) else None),
-            capsize=3 if any(e > 0 for e in rtt_errs) else 0,
-            color=pattern_colors.get(pat, "#34495e"), edgecolor="black", linewidth=0.8, label=pat.capitalize()
-        )
-        for bar, e in zip(b1, tp_errs):
+        for bar in bars:
             h = bar.get_height()
             if h > 0:
-                ax1.text(bar.get_x() + bar.get_width() / 2, h + e + max(0.08, max_tp * 0.02), f"{h:.2f}", ha="center", va="bottom", fontsize=7.8, fontweight="bold")
-        for bar, e in zip(b2, rtt_errs):
-            h = bar.get_height()
-            if h > 0:
-                ax2.text(bar.get_x() + bar.get_width() / 2, h + e + max(0.3, max_rtt * 0.02), f"{h:.1f}", ha="center", va="bottom", fontsize=7.8, fontweight="bold")
+                ax.annotate(
+                    fmt.format(h),
+                    xy=(bar.get_x() + bar.get_width() / 2, h),
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8.5,
+                    fontweight="bold",
+                )
 
-    ax1.set_ylim(0, max_tp * 1.28 if max_tp > 0 else 10.0)
-    ax1.set_title("Achieved Throughput by Strategy & Pattern", fontsize=10.5, fontweight="bold")
-    ax1.set_xlabel("Monitoring Strategy", fontsize=9.5)
-    ax1.set_ylabel("Throughput (Mbps)", fontsize=9.5)
-    ax1.set_xticks(x)
-    ax1.set_xticklabels(present_strats, fontsize=9)
-    ax1.legend(title="Pattern", loc="upper right", fontsize=8.5, framealpha=0.92, facecolor="white")
-    ax1.grid(axis="y", linestyle="--", alpha=0.5)
+    ax.set_ylim(0, max_val * 1.32 if max_val > 0 else 10.0)
+    ax.set_title(title, fontsize=11, fontweight="bold", pad=12)
+    ax.set_xlabel("Monitoring Strategy", fontsize=10, labelpad=8)
+    ax.set_ylabel(ylabel, fontsize=10, labelpad=8)
+    ax.set_xticks(x)
+    ax.set_xticklabels(present_strats, fontsize=9.5)
+    ax.legend(title="Traffic Pattern", loc="upper center", ncol=max(1, len(patterns)), frameon=True, framealpha=0.95, facecolor="white")
+    ax.grid(axis="y", linestyle="--", alpha=0.5)
 
-    ax2.set_ylim(0, max_rtt * 1.28 if max_rtt > 0 else 30.0)
-    ax2.set_title("Average End-to-End Delay (Ping RTT)", fontsize=10.5, fontweight="bold")
-    ax2.set_xlabel("Monitoring Strategy", fontsize=9.5)
-    ax2.set_ylabel("Average RTT (ms)", fontsize=9.5)
-    ax2.set_xticks(x)
-    ax2.set_xticklabels(present_strats, fontsize=9)
-    ax2.legend(title="Pattern", loc="upper right", fontsize=8.5, framealpha=0.92, facecolor="white")
-    ax2.grid(axis="y", linestyle="--", alpha=0.5)
-
-    fig.suptitle("Figure 5: Network Performance Impact (Throughput & End-to-End Delay)", fontsize=11.5, fontweight="bold")
-    fig.tight_layout(rect=(0, 0, 1, 0.94), pad=1.2)
+    fig.tight_layout(pad=1.5)
     safe_savefig(fig, output_path, dpi=160)
     print(f"Generated: {output_path}")
+
+
+def plot_throughput_comparison(df: pd.DataFrame, output_path: str) -> None:
+    """Figure 5: Achieved Throughput across Monitoring Strategies."""
+    _plot_metric_by_pattern(
+        df=df,
+        col="tp_mean",
+        title="Figure 5: Achieved Throughput by Strategy & Traffic Pattern",
+        ylabel="Throughput (Mbps)",
+        fmt="{:.2f}",
+        output_path=output_path,
+    )
+
+
+def plot_delay_comparison(df: pd.DataFrame, output_path: str) -> None:
+    """Figure 6: Average End-to-End Delay (Ping RTT) across Strategies."""
+    _plot_metric_by_pattern(
+        df=df,
+        col="rtt_mean",
+        title="Figure 6: Average End-to-End Delay (Ping RTT)",
+        ylabel="Average RTT (ms)",
+        fmt="{:.1f}",
+        output_path=output_path,
+    )
 
 
 def plot_adaptation_timeline(run_dir: str, output_path: str) -> None:
@@ -694,7 +684,14 @@ def main() -> None:
     plot_pareto_tradeoff(base_df, os.path.join(args.plots_dir, "tradeoff_pareto.png"))
     plot_overhead_comparison(base_df, os.path.join(args.plots_dir, "overhead_comparison.png"))
     plot_latency_comparison(base_df, os.path.join(args.plots_dir, "latency_comparison.png"))
-    plot_network_performance(base_df, os.path.join(args.plots_dir, "network_performance.png"))
+    plot_throughput_comparison(base_df, os.path.join(args.plots_dir, "throughput_comparison.png"))
+    plot_delay_comparison(base_df, os.path.join(args.plots_dir, "delay_comparison.png"))
+    old_combined = os.path.join(args.plots_dir, "network_performance.png")
+    if os.path.isfile(old_combined):
+        try:
+            os.remove(old_combined)
+        except OSError:
+            pass
 
     adaptive_burst = base_df[(base_df["strategy"] == "adaptive") & (base_df["pattern"] == "burst")]
     if not adaptive_burst.empty:

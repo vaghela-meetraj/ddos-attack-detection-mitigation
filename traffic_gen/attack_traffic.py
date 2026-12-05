@@ -10,6 +10,7 @@ Implements the attack vectors specified in docs/TRAFFIC_PLAN.md:
 """
 
 import argparse
+import ipaddress
 import logging
 import random
 import socket
@@ -22,6 +23,18 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] [AttackTraffic] %(message)s"
 )
 logger = logging.getLogger("AttackTraffic")
+
+
+def validate_testbed_target(target_ip: str) -> None:
+    """Ensure attack traffic targets only private or loopback testbed addresses."""
+    try:
+        addr = ipaddress.ip_address(target_ip)
+    except ValueError as exc:
+        raise ValueError(f"Invalid target IP address: {target_ip}") from exc
+    if not (addr.is_private or addr.is_loopback):
+        raise ValueError(
+            f"Refusing to target non-private IP {target_ip}; isolated Mininet/private networks only."
+        )
 
 
 def run_tcp_syn_flood(
@@ -170,6 +183,7 @@ def main() -> None:
     parser.add_argument("--duration", type=float, default=60.0, help="Duration in seconds")
 
     args = parser.parse_args()
+    validate_testbed_target(args.target)
 
     if args.type == "syn":
         run_tcp_syn_flood(args.target, args.port, args.rate, args.duration)

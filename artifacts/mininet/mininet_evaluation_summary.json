@@ -1,6 +1,6 @@
 {
   "LightGBM": {
-    "model_path": "/home/meetu/ddos-attack-detection-mitigation/artifacts/mininet/lightgbm.joblib",
+    "model_path": "artifacts/mininet/lightgbm.joblib",
     "model_size_kb": 337.29,
     "train_time_sec": 0.194,
     "latency_ms": 0.1524,
@@ -148,7 +148,7 @@
     }
   },
   "Random Forest": {
-    "model_path": "/home/meetu/ddos-attack-detection-mitigation/artifacts/mininet/random_forest.joblib",
+    "model_path": "artifacts/mininet/random_forest.joblib",
     "model_size_kb": 725.6,
     "train_time_sec": 1.191,
     "latency_ms": 11.3476,
