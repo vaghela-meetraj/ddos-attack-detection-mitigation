@@ -2,26 +2,29 @@
 
 **Audit Metadata**
 - **Repository:** `ddos-attack-detection-mitigation` (`origin`: `https://github.com/vaghela-meetraj/ddos-attack-detection-mitigation`)
-- **Git Commit (HEAD):** `8138b9962e814239dd9346d7486e916647c0a647` (`8138b99`, branch `main`)
-- **Audit Date:** `2026-12-05` (`2026-12-05T14:04:35+05:30`)
-- **Scope:** Authoritative source-code, configuration, model-artifact, and raw experimental-artifact audit across all three project tracks. All claims below are verified directly against current repository files, raw CSVs, JSON manifests, and model metadata.
+- **Git Commit (HEAD):** `d0fd9d0a7bbe97a818dcbd0813c9d12afc9d4d7c` (`d0fd9d0`, branch `main`)
+- **Audit Date:** `2026-12-05`
+- **Scope:** Authoritative source-code, configuration, model-artifact, and raw experimental-artifact audit across all three project tracks, including historical baselines (`artifacts/iot_adaptive/`), Track 3 mitigation-enabled re-evaluation (`artifacts/iot_adaptive_v2/`), and Track 3 detection-only evaluation (`artifacts/iot_adaptive_detection_only/`). All claims below are verified directly against current repository files, raw CSVs, JSON manifests/summaries, and model metadata.
 
 ---
 
 ## 1. Project Overview
 
-This repository implements an OpenFlow 1.3 Software-Defined Networking (SDN) security and telemetry framework built with Python 3.9, Mininet, Open vSwitch (OVS), Ryu, LightGBM, and Scikit-Learn. The latest codebase comprises three distinct experimental tracks:
+This repository implements an OpenFlow 1.3 Software-Defined Networking (SDN) adaptive telemetry and security framework built with Python 3.9, Mininet, Open vSwitch (OVS), Ryu, LightGBM, and Scikit-Learn. Centered on the primary proposal objective (*"An Adaptive Monitoring Framework for Software-Defined Networks: Balancing Control-Plane Overhead and Congestion Detection Latency"*), the codebase comprises three distinct experimental tracks:
 
 1. **Track 1 — ML-Based DDoS Detection on Mininet IoT Traffic (Phase 1.5 / 1.5b):**
    - Extracts 18 OpenFlow flow/port features (`configs/feature_schema_kaggle.json`) via `controller/ryu_apps/stats_collector.py` (`StatsFeatureEngine`, `StatsCollectorApp`).
    - After an initial Kaggle-to-Mininet transfer failure (`artifacts/live/live_summary.md`, `docs/PHASE_1_5_DECISION.md`: 18-feature Kaggle model F1 = `0.0665` raw on live Mininet data), LightGBM and Random Forest were retrained directly on scenario-separated Mininet runs (`186,899` rows across 13 runs) using `scripts/preprocess_mininet.py` and `scripts/train_and_evaluate_mininet.py`.
-2. **Track 2 — Adaptive Congestion Monitoring Framework (`adaptive_monitoring/`):**
-   - Evaluates control-plane OpenFlow `PortStats` polling overhead versus bottleneck congestion detection latency on a 6-switch, 2-path Mininet topology (`adaptive_monitoring/topology.py`: `AdaptiveTopo`).
+2. **Track 2 — Adaptive Congestion Monitoring Framework (`adaptive_monitoring/`, Primary Objective):**
+   - Evaluates control-plane OpenFlow `PortStats` polling overhead versus bottleneck congestion detection latency, throughput, RTT, packet loss, and controller CPU time on a 6-switch, 2-path Mininet topology (`adaptive_monitoring/topology.py`: `AdaptiveTopo`).
    - Note: Track 2 detects **link congestion** ($\ge 80\%$ utilization on bottleneck interface `s2-eth2`), **not** DDoS attacks.
-   - Evaluated across 57 valid experiments (45 baseline replicated runs across 5 strategies $\times$ 3 traffic patterns $\times$ 3 repeats + 12 capacity/burst parameter sweep runs), plus 1 excluded 60-second smoke test (`smoke_burst_adaptive`).
-3. **Track 3 — Integrated IoT Adaptive ML DDoS Defense (`controller/ddos_detector.py`, `scripts/run_iot_adaptive_eval.py`):**
-   - Combines the Mininet-trained LightGBM DDoS detector (`artifacts/models/best_model_mininet.joblib`), proactive OVS `DROP` flow rule installation (`mitigation/flow_rules.py`), and a 4-signal urgency fusion polling adapter on the 1-switch, 10-host IoT edge topology (`topology/topo_iot.py`: `IoTTopology`).
-   - Evaluated across 16 Mininet experiments (4 strategies $\times$ 4 scenarios, $N=1$ per cell) in `artifacts/iot_adaptive/`.
+   - Evaluated across 57 valid experiments (45 baseline replicated runs across 5 strategies (`fixed_0.5`, `fixed_1`, `fixed_2`, `threshold`, `adaptive`) $\times$ 3 traffic patterns (`stable`, `burst`, `ramp`) $\times$ 3 repeats + 12 capacity/burst-duration parameter sweep runs), plus 1 excluded 60-second smoke test (`smoke_burst_adaptive`).
+3. **Track 3 — Integrated IoT Adaptive ML DDoS Detection & Mitigation (`controller/ddos_detector.py`, `scripts/run_iot_adaptive_eval.py`, `scripts/evaluate_iot_classification.py`):**
+   - Combines the Mininet-trained LightGBM DDoS detector (`artifacts/models/best_model_mininet.joblib`, threshold `0.500`), proactive OVS `DROP` flow rule installation (`mitigation/flow_rules.py`), and a 4-signal urgency fusion polling adapter on the 1-switch, 10-host IoT edge topology (`topology/topo_iot.py`: `IoTTopology`).
+   - Evaluated across **three separate 16-run experiment directories** ($N=1$ per cell, preserved independently without merging):
+     1. **Historical Baseline (`artifacts/iot_adaptive/`):** `fixed_5`, `fixed_1`, `threshold`, `adaptive` with mitigation enabled (operational metrics only; no `flow_predictions.csv`).
+     2. **Mitigation-Enabled Re-Evaluation (`artifacts/iot_adaptive_v2/`):** `fixed_2`, `fixed_1`, `threshold`, `adaptive` with mitigation enabled (`DROP` active) and per-flow ML prediction logging (`flow_predictions.csv`).
+     3. **Detection-Only Evaluation (`artifacts/iot_adaptive_detection_only/`):** `fixed_2`, `fixed_1`, `threshold`, `adaptive` with automatic `DROP` rule installation disabled (`--disable-mitigation`), continuing ML inference across all eligible flows throughout each 40 s run.
 
 ---
 
@@ -47,10 +50,10 @@ This repository implements an OpenFlow 1.3 Software-Defined Networking (SDN) sec
 ### 2.3 Control-Plane & Inference Components
 - **OpenFlow Telemetry Collector (`controller/ryu_apps/stats_collector.py`):**
   - `StatsCollectorApp._monitor_loop` sends `OFPFlowStatsRequest` and `OFPPortStatsRequest` (`OFPP_ANY`) each poll cycle (`stats_requests_sent += 2` per switch).
-  - Buffers multipart `OFPFlowStatsReply` messages (`OFPMPF_REPLY_MORE`), filters out `priority=0` table-miss and `priority=65535` drop rules in `LiveDDoSDetectorApp.flow_stats_reply_handler` (`controller/ddos_detector.py:577`), and calls `StatsFeatureEngine.extract_features_from_flows()`.
+  - Buffers multipart `OFPFlowStatsReply` messages (`OFPMPF_REPLY_MORE`), filters out `priority=0` table-miss and `priority=65535` drop rules in `LiveDDoSDetectorApp.flow_stats_reply_handler` (`controller/ddos_detector.py:717`), and calls `StatsFeatureEngine.extract_features_from_flows()`.
   - `packet_in_handler` installs L2/L3+L4 flows at `priority=10` (`idle_timeout = max(20, int(3 * poll_sec))`, falling back to IP-only matches if `flow_count_per_switch[dpid] > 2000`).
 - **Live ML Detector & Mitigator (`controller/ddos_detector.py:LiveDDoSDetectorApp`):**
-  - Extends `StatsCollectorApp`, loads `artifacts/models/best_model_mininet.joblib`, inspects flow rows in `inspect_and_mitigate_flows()`, installs OpenFlow `DROP` rules via `mitigation/flow_rules.py:install_drop_rule()`, computes the 4-signal urgency score, and adjusts `self.poll_sec` dynamically.
+  - Extends `StatsCollectorApp`, loads `artifacts/models/best_model_mininet.joblib` (`controller/ddos_detector.py:256-257`), inspects eligible flow rows in `inspect_and_mitigate_flows()` (`lines 536-715`), optionally logs per-evaluation rows to `flow_predictions.csv`, installs OpenFlow `DROP` rules via `mitigation/flow_rules.py:install_drop_rule()` (unless `disable_mitigation=True` for detection-only runs), computes the 4-signal urgency score, and adjusts `self.poll_sec` dynamically.
 - **Standalone Offline/Mock Inference (`ml/inference/detector.py:DDoSDetector`):**
   - Separate class defaulting to `artifacts/kaggle/best_model.joblib` (used by `tests/test_detector.py` with synthetic packet windows or feature vectors; **not** used by `controller/ddos_detector.py`).
 - **Dashboard (`dashboard/__init__.py`):** Stub only (`# Stub`); no dashboard UI or REST API server is implemented.
@@ -138,7 +141,7 @@ Defined identically in `configs/feature_schema_kaggle.json`, `controller/ryu_app
   - `random_state = 42`
   - `verbose = -1`
 - **Classification Threshold:** `0.5` (`artifacts/models/best_model_mininet_meta.json:23`, `scripts/train_and_evaluate_mininet.py:123,203`).
-- **Deployed Ryu Model File:** `artifacts/models/best_model_mininet.joblib` (loaded first by `controller/ddos_detector.py:230`; `345,636` bytes on disk / `337.29 KB` reported for `lightgbm.joblib` in `mininet_evaluation_summary.json`; MD5 `6cb70f763471d08d2ae2097e417f56e8`, identical to `artifacts/mininet/best_model_mininet.joblib`; metadata in `artifacts/models/best_model_mininet_meta.json`, created `2026-12-04T17:38:54Z`).
+- **Deployed Ryu Model File:** `artifacts/models/best_model_mininet.joblib` (loaded first by `controller/ddos_detector.py:256`; `345,636` bytes on disk / `337.29 KB` reported for `lightgbm.joblib` in `mininet_evaluation_summary.json`; MD5 `6cb70f763471d08d2ae2097e417f56e8`, identical to `artifacts/mininet/best_model_mininet.joblib`; metadata in `artifacts/models/best_model_mininet_meta.json`, created `2026-12-04T17:38:54Z`).
 - **Champion Selection Rule (`scripts/train_and_evaluate_mininet.py:185-189`):** Defaults to `LightGBM`, switching to `Random Forest` only if RF's `full_live_metrics["f1"] > LightGBM full_live_metrics["f1"]` and `RF fpr <= 0.02`. Thus selection used `full_live_metrics` (`0.9914` vs `0.9912`), even though the inline comment on line 184 mentions `Test Unseen` first.
 
 ### 4.2 Confusion Matrices & Aggregate Metrics (`artifacts/mininet/mininet_evaluation_summary.json`)
@@ -193,19 +196,19 @@ $$\text{util}_k = \min\left(2.0,\; \frac{\max(0, \Delta (\text{rx\_bytes} + \tex
 
 1. **Fixed-Interval Strategies (`fixed_0.5`, `fixed_1`, `fixed_2`):**
    - Constant polling interval $T \in \{0.5\text{ s},\; 1.0\text{ s},\; 2.0\text{ s}\}$.
-   - Note: Track 3 adds `fixed_5` ($5.0\text{ s}$) and omits `fixed_2` and `fixed_0.5`.
+   - Note: Track 3 v1 (`artifacts/iot_adaptive/`) used `fixed_5` ($5.0\text{ s}$) and `fixed_1`; Track 3 v2 (`artifacts/iot_adaptive_v2/`) and detection-only (`artifacts/iot_adaptive_detection_only/`) updated the slow fixed baseline to `fixed_2` ($2.0\text{ s}$) alongside `fixed_1`, still omitting `fixed_0.5`.
 2. **Threshold Strategy with Hysteresis (`threshold`, `ryu_app.py:141-147` & `logic.py:55-70`):**
    - Starts at `initial_interval = 2.0 s` (`below = 0`).
    - If $\text{util} \ge 0.60$: immediately accelerate to `0.5 s` and reset `below = 0`.
    - Else if $\text{util} < 0.50$: increment `below += 1`; relax to `2.0 s` only when `below >= 3` (3 consecutive polls below 50%).
    - Else ($0.50 \le \text{util} < 0.60$): hold `current_interval`, reset `below = 0`.
 3. **Adaptive EWMA/Slope Strategy (`adaptive`) — CRITICAL CODE DISCREPANCY:**
-   - **What actually ran in Track 2 (`adaptive_monitoring/ryu_app.py:135-150`):**
+   - **What actually ran in Track 2 (`adaptive_monitoring/ryu_app.py:132-152`, specifically lines `135-137` and `148-150`):**
      $$\Delta t = \max(0.001, t_{\text{elapsed}} - t_{\text{last\_poll}})$$
      $$\text{slope}_{\text{raw}} = \frac{|\text{util}_k - \text{util}_{k-1}|}{\Delta t}, \qquad \bar{U}_k = 0.5\,\text{util}_k + 0.5\,\bar{U}_{k-1}$$
      $$S_k = \min\Bigl(1.0,\; 0.5\,\bar{U}_k + 0.25\,\min(1.0, \text{slope}_{\text{raw}}) + 0.25\,\max(0.0, \text{util}_k - \text{util}_{k-1})\Bigr)$$
      $$T_{k+1} = \max\Bigl(0.25,\; \min\bigl(2.0,\; 2.0\,(1.0 - S_k)\bigr)\Bigr)$$
-     *(Note that in `ryu_app.py:149`, the third term uses raw un-normalized $\text{util}_k - \text{util}_{k-1}$ rather than dividing by $\Delta t$.)*
+     *(Note that in `ryu_app.py:149`, the third term uses raw un-normalized utilization step $\max(0.0, \text{util}_k - \text{util}_{k-1})$ rather than dividing by $\Delta t$.)*
    - **What `adaptive_monitoring/logic.py:73-96` implements (used by unit tests & Track 3):**
      $$\bar{U}_k = \alpha\,\text{util}_k + (1 - \alpha)\,\bar{U}_{k-1}, \qquad \text{slope}_{\text{ewma}} = \frac{\bar{U}_k - \bar{U}_{k-1}}{\max(0.001, \Delta t)}$$
      $$S_k = \min\Bigl(1.0,\; 0.5\,\bar{U}_k + 0.25\,\min(1.0, |\text{slope}_{\text{ewma}}|) + 0.25\,\min\bigl(1.0, \max(0.0, \text{slope}_{\text{ewma}})\bigr)\Bigr)$$
@@ -213,7 +216,7 @@ $$\text{util}_k = \min\left(2.0,\; \frac{\max(0, \Delta (\text{rx\_bytes} + \tex
 
 ### 5.2 Track 2 Experimental Design (57 Reported Experiments + 1 Smoke Run)
 - **Duration:** `30 s` per experiment for all 57 reported runs (after Mininet boot/warmup and clock sync).
-- **Traffic Patterns (`adaptive_monitoring/run_experiment.py:113-130, 229-258`, UDP `iperf3`, `l=1400 B`):**
+- **Traffic Patterns (`adaptive_monitoring/run_experiment.py`, UDP `iperf3`, `l=1400 B`):**
   - `stable`: constant $30\%$ capacity ($3\text{ Mbps}$ at $C=10\text{ Mbps}$). No congestion onset (`onset = None`).
   - `burst`: $30\%$ baseline ($3\text{ Mbps}$) for $0\text{–}30\text{ s}$ plus $+70\%$ burst ($7\text{ Mbps}$) starting at $t=10.0\text{ s}$ for `burst_duration = 8 s` (or `4 s` / `12 s` in sweeps), totaling $100\%$ offered load.
   - `ramp`: $20\%$ baseline ($2\text{ Mbps}$), $+40\%$ at $t=10.0\text{ s}$ ($60\%$ warning), $+30\%$ at $t=20.0\text{ s}$ ($90\%$ congestion saturation).
@@ -221,7 +224,7 @@ $$\text{util}_k = \min\left(2.0,\; \frac{\max(0, \Delta (\text{rx\_bytes} + \tex
   - **45 Baseline Runs:** $5 \text{ strategies} \times 3 \text{ patterns} \times 3 \text{ repetitions}$ (`_rep1`, `_rep2`, `_rep3`), all at $C=10.0\text{ Mbps}$, `burst_duration=8 s`.
   - **12 Parameter Sweep Runs:** $3 \text{ strategies}$ (`fixed_1`, `threshold`, `adaptive`) $\times$ $4 \text{ burst perturbations}$ (`cap5`: $5\text{ Mbps}$, `cap20`: $20\text{ Mbps}$, `bd4`: $4\text{ s}$ burst, `bd12`: $12\text{ s}$ burst), $N=1$ each.
   - **1 Excluded Smoke Directory:** `smoke_burst_adaptive` (`60 s`, excluded by `plot_results.py:55`, retained on disk in `adaptive_monitoring/results/`).
-- **Latency & Overhead Definitions (`run_experiment.py:315-355`, `ryu_app.py:174-185`):**
+- **Latency & Overhead Definitions (`run_experiment.py`, `ryu_app.py:173-191`):**
   - **Congestion Detection Latency:** `detected_sec - observed_onset_sec`, where `observed_onset_sec` is the first timestamp in `sampler_100ms.csv` (`100 ms` kernel TX byte counter on `/sys/class/net/s2-eth2/statistics/tx_bytes`) with `utilization_100ms >= 0.80`, and `detected_sec` is the first controller sample with `utilization >= 0.80`.
   - **Requests vs. Replies Accounting:** In all 57 runs, `stats_requests - stats_replies == 6` because `ryu_app.py` polls all 6 switches simultaneously (`+6` requests) and writes the final CSV row immediately before the final 6 asynchronous `OFPPortStatsReply` packets are counted.
 
@@ -232,7 +235,7 @@ $$\text{util}_k = \min\left(2.0,\; \frac{\max(0, \Delta (\text{rx\_bytes} + \tex
 ### 6.1 Exact Function & File Location
 - **Urgency Fusion Function:** `compute_iot_urgency_signal(...)` in `controller/ddos_detector.py:94-149`.
 - **Interval Dispatcher:** `choose_iot_poll_interval(...)` in `controller/ddos_detector.py:152-193` (invoking `adaptive_monitoring/logic.py:adaptive_interval`, `threshold_interval`, or `fixed_interval`).
-- **Invocation Site:** Called inside `LiveDDoSDetectorApp.flow_stats_reply_handler()` at `controller/ddos_detector.py:609-632`, immediately after `inspect_and_mitigate_flows()`.
+- **Invocation Site:** Called inside `LiveDDoSDetectorApp.flow_stats_reply_handler()` at `controller/ddos_detector.py:768-791`, immediately after `inspect_and_mitigate_flows()` (`line 760`).
 
 ### 6.2 Exact Signal Definitions, Normalization & Fusion Formula
 Given `rows` (non-table-miss, non-drop-rule flows returned by `StatsFeatureEngine.extract_features_from_flows`), `packetins` (windowed PacketIn count), `n_flows`, and `attacks_in_poll` (`self.total_attacks_detected - attacks_before`), using defaults from `configs/config.yaml:41-49`:
@@ -243,7 +246,7 @@ Given `rows` (non-table-miss, non-drop-rule flows returned by `StatsFeatureEngin
 - `min_interval_sec = 0.25`, `max_interval_sec = 2.0`
 
 1. **Port Utilization (`port_util`):**
-   - Scans `tot_kbps` across **all** rows in `rows` (note: `max_kbps` is tracked *before* skipping blocked-IP or idle flows in lines 113–125):
+   - Scans `tot_kbps` across **all** rows in `rows` (note: `max_kbps` is tracked *before* skipping blocked-IP or idle flows in lines `113-125`):
      $$u_{\text{port}} = \mathrm{clip}_{[0,1]}\!\left(\frac{\max_{r \in \text{rows}} \text{tot\_kbps}(r)}{\max(0.001,\; \text{ref\_capacity\_mbps} \times 1000.0)}\right)$$
    - At `ref_capacity_mbps = 10.0`, the denominator is $10{,}000\text{ kbps}$.
 2. **PacketIn "Velocity" (`packetin_stress`):**
@@ -265,8 +268,8 @@ Given `rows` (non-table-miss, non-drop-rule flows returned by `StatsFeatureEngin
      $$S_k = \min\Bigl(1.0,\; 0.5\,\bar{U}_k + 0.25\,\min(1.0, |d_k|) + 0.25\,\min\bigl(1.0, \max(0.0, d_k)\bigr)\Bigr)$$
      $$T_{k+1} = \min\Bigl(2.0,\; \max\bigl(0.25,\; 2.0\,(1.0 - S_k)\bigr)\Bigr)$$
    - For `threshold`: passes $g_k$ into `threshold_interval(g_k, current_interval, below_count, fast_interval=0.5, slow_interval=2.0)`.
-   - For `fixed_*`: returns constant $5.0$, $2.0$, $1.0$, or $0.5\text{ s}$.
-   - **Polling Interval Bounds:** $T_{\min} = 0.25\text{ s}$, $T_{\max} = 2.0\text{ s}$ for `adaptive` (and `0.5 s`/`2.0 s` for `threshold`; `5.0 s` for `fixed_5`).
+   - For `fixed_*`: returns constant $5.0$, $2.0$, $1.0$, or $0.5\text{ s}$ (`fixed_5` in v1 `artifacts/iot_adaptive/`; `fixed_2` and `fixed_1` in `artifacts/iot_adaptive_v2/` and `artifacts/iot_adaptive_detection_only/`).
+   - **Polling Interval Bounds:** $T_{\min} = 0.25\text{ s}$, $T_{\max} = 2.0\text{ s}$ for `adaptive` (and `0.5 s`/`2.0 s` for `threshold`; `5.0 s` for historical `fixed_5`).
 
 ---
 
@@ -274,37 +277,38 @@ Given `rows` (non-table-miss, non-drop-rule flows returned by `StatsFeatureEngin
 
 ### 7.1 End-to-End Runtime Workflow (`controller/ddos_detector.py`, `mitigation/flow_rules.py`)
 1. `StatsCollectorApp._monitor_loop` polls switch `s1` (`OFPFlowStatsRequest` + `OFPPortStatsRequest`, `2` requests per poll) every `self.poll_sec` seconds (`_before_poll_cycle` synchronizes with `/tmp/iot_adm_config.json`).
-2. `flow_stats_reply_handler` buffers multipart replies, filters `0 < priority < 65535`, calls `StatsFeatureEngine.extract_features_from_flows()` to produce 18-feature dictionaries (`KAGGLE_FEATURE_COLUMNS`).
-3. `inspect_and_mitigate_flows()` iterates over each flow row:
-   - Skips empty/non-IP flows and `PROTECTED_IPS` (`10.0.0.100`, `127.0.0.1`, `0.0.0.0`).
-   - Skips flows whose `src_ip` is already in `_ACTIVE_BLOCKS` (`is_ip_blocked(src_ip)`).
-   - **Pre-ML Volumetric Guard (`controller/ddos_detector.py:497`):** Skips ML inference if `pktcount < 5 and pktrate < 15 and tot_kbps < 20.0`.
-   - Builds the 18-element float vector via `extract_feature_vector()` and runs `self.model.predict_proba(X)[0, 1] >= self.threshold` (`0.5`).
-4. On detection (`is_attack == True`), calls `mitigation/flow_rules.py:install_drop_rule(dp, src_ip, priority=65535, idle_timeout=60, hard_timeout=120)`, sending an OpenFlow 1.3 `OFPFC_ADD` `OFPFlowMod` matching `eth_type=0x0800, ipv4_src=src_ip` with empty `OFPIT_APPLY_ACTIONS` (line-rate drop).
-5. `packet_in_handler` (`controller/ddos_detector.py:421-439`) also drops any subsequent `PacketIn` from an `is_ip_blocked(ip_hdr.src)` source before forwarding.
-6. `flow_stats_reply_handler` then runs `compute_iot_urgency_signal()` and `choose_iot_poll_interval()` to update `self.poll_sec`.
+2. `flow_stats_reply_handler` (`controller/ddos_detector.py:717`) buffers multipart replies, filters `0 < priority < 65535`, extracts 5-tuple ports via `_extract_flow_ports`, and calls `StatsFeatureEngine.extract_features_from_flows()` to produce 18-feature dictionaries (`KAGGLE_FEATURE_COLUMNS`).
+3. `inspect_and_mitigate_flows()` (`lines 536-715`) iterates over each flow row:
+   - Skips empty/non-IP flows (`skipped_counts["non_ip"]`, `lines 557-559`) and `PROTECTED_IPS` (`10.0.0.100`, `127.0.0.1`, `0.0.0.0` $\to$ `skipped_counts["protected_ip"]`, `lines 562-564`).
+   - Skips flows whose `src_ip` is already in `_ACTIVE_BLOCKS` (`is_ip_blocked(src_ip)` $\to$ `skipped_counts["already_blocked"]`, `lines 567-569`).
+   - **Pre-ML Volumetric Guard (`controller/ddos_detector.py:590`):** Skips ML inference if `pktcount < 5 and pktrate < 15 and tot_kbps < 20.0` (`skipped_counts["volumetric_guard"]`).
+   - Builds the 18-element float vector via `extract_feature_vector()` and evaluates `self.model.predict_proba(X)[0, 1] >= self.threshold` (`0.5`).
+   - When `log_flow_predictions=True` (`v2` and `detection_only`), appends `[strategy, attack_scenario, elapsed_sec, src_ip, dst_ip, protocol, src_port, dst_port, ground_truth, prediction_probability, predicted_class]` to `flow_predictions.csv` (`lines 609-635, 708-714`) using `compute_ground_truth_label()` (`gt = 1` iff `attack_scenario != "benign"`, `src_ip == attacker_ip`, and `15.0 <= elapsed_sec <= 35.0`).
+4. On detection (`is_attack == True`):
+   - **Mitigation-Enabled (`_iot_disable_mitigation=False`):** calls `mitigation/flow_rules.py:install_drop_rule(dp, src_ip, priority=65535, idle_timeout=60, hard_timeout=120)` (`line 681`), installing an OpenFlow 1.3 `OFPFC_ADD` `OFPFlowMod` matching `eth_type=0x0800, ipv4_src=src_ip` with empty `OFPIT_APPLY_ACTIONS` (line-rate drop).
+   - **Detection-Only (`_iot_disable_mitigation=True`, `--disable-mitigation`):** logs `[ALERT][DETECTION-ONLY]` once per IP (`lines 641-666`) with `mitigated=False`, **without** calling `install_drop_rule()` or adding to `_ACTIVE_BLOCKS`, so all eligible flows continue being evaluated on every poll.
+5. `packet_in_handler` (`controller/ddos_detector.py:502-521`) also drops any subsequent `PacketIn` from an `is_ip_blocked(ip_hdr.src)` source before forwarding.
+6. `flow_stats_reply_handler` (`lines 768-791`) then runs `compute_iot_urgency_signal()` and `choose_iot_poll_interval()` to update `self.poll_sec`, and writes `controller_samples.csv` and `controller_summary.json` (`lines 800-844`).
 
-### 7.2 Track 3 Experimental Matrix (`scripts/run_iot_adaptive_eval.py`)
-- **Total Configurations:** **16** runs (`4 strategies` $\times$ `4 scenarios`, $N=1$ repetition per cell).
-- **Duration & Attack Window:** `duration = 40 s` per run; attack injected during `t = 15..35 s` (`20 s` window) at `1,000 pps` (`-i u1000 -c 20000`) via `hping3`:
-  - `syn`: `h_att1` (`10.0.0.11`) $\to$ `10.0.0.100:80` (`hping3 -S -p 80 -i u1000 -c 20000`)
-  - `udp`: `h_att2` (`10.0.0.12`) $\to$ `10.0.0.100:1883` (`hping3 --udp -p 1883 -i u1000 -c 20000`)
-  - `icmp`: `h_att3` (`10.0.0.13`) $\to$ `10.0.0.100` (`hping3 --icmp -i u1000 -c 20000`)
-  - `benign`: No attacker traffic (`100%` legitimate background traffic).
-- **Legitimate Background Traffic (`scripts/run_iot_adaptive_eval.py:263-303`):**
-  - `h_sensor1` (`10.0.0.1`) $\to$ `10.0.0.100`: `ping -n -i 1 -c 40` (measured RTT & loss) + `iperf3 -c 10.0.0.100 -p 5201 -b 96K -t 38` (**TCP**, despite `iot_adaptive_summary.md` labeling the column *"Sensor UDP (kbps)"*).
-  - `h_sensor2` (`96K`), `h_sensor3` (`96K`), `h_camera1` (`1M`): concurrent TCP `iperf3` + `1 Hz` ping streams.
+### 7.2 Track 3 Experimental Suites (`scripts/run_iot_adaptive_eval.py`, Kept Strictly Separate)
+All three Track 3 evaluation directories use the same `IoTTopology` (1 switch `s1`, 10 hosts), `40 s` duration, `15.0..35.0 s` attack injection window (`1,000 pps` `hping3`: `syn` from `10.0.0.11`, `udp` from `10.0.0.12`, `icmp` from `10.0.0.13` targeting `10.0.0.100`, plus `benign`), same LightGBM model (`artifacts/models/best_model_mininet.joblib`, 18 `KAGGLE_FEATURE_COLUMNS`, threshold `0.500`), same legitimate background streams (`h_sensor1`–`h_sensor3` `96K` + `h_camera1` `1M` TCP `iperf3` + `1 Hz` `ping`, despite `iot_adaptive_summary.md` labeling the throughput column *"Sensor UDP (kbps)"*), and $N=1$ repetition per cell across `16` configurations:
+
+| Artifact Directory | Strategies Compared (`4 × 4 = 16` runs) | Mitigation (`DROP`) | Per-Flow ML CSV (`flow_predictions.csv`) | Purpose & Separation |
+|:---|:---|:---:|:---:|:---|
+| `artifacts/iot_adaptive/` (**v1 Baseline**) | `fixed_5`, `fixed_1`, `threshold`, `adaptive` | Enabled (`ON`) | No | Original 16-run operational benchmark preserved verbatim (including `Evaluations/03_IoT_Adaptive_Defense/`). |
+| `artifacts/iot_adaptive_v2/` (**v2 Mitigation-Enabled**) | `fixed_2`, `fixed_1`, `threshold`, `adaptive` | Enabled (`ON`) | Yes (`796–1,600` obs/strategy) | Re-evaluation replacing `fixed_5` with `fixed_2` and adding `flow_predictions.csv` + skip accounting. |
+| `artifacts/iot_adaptive_detection_only/` (**Detection-Only**) | `fixed_2`, `fixed_1`, `threshold`, `adaptive` | Disabled (`--disable-mitigation`) | Yes (`37,336–188,243` obs/strategy) | Evaluates LightGBM classification across every eligible flow without early `DROP` rules terminating subsequent samples. |
 
 ### 7.3 Explicit Integration Verification (Questions A–F)
 
 | Question | Explicit Answer | Source-Code & Experimental Evidence |
 |---|---|---|
-| **A. Same LightGBM model used under Fixed, Threshold, and Adaptive?** | **YES** | `LiveDDoSDetectorApp.__init__` (`controller/ddos_detector.py:229-255`) loads `artifacts/models/best_model_mininet.joblib` (`threshold=0.5`) and `extract_feature_vector()` extracts the same 18 `KAGGLE_FEATURE_COLUMNS` regardless of `self.monitor_strategy` (`fixed_5`, `fixed_1`, `threshold`, `adaptive`). |
-| **B. All three strategies evaluated on the same topology and identical attack scenarios?** | **YES** (with $N=1$ per cell) | `scripts/run_iot_adaptive_eval.py:181-493` loops `for attack in (syn, udp, icmp, benign): for strat in (fixed_5, fixed_1, threshold, adaptive):` on `IoTTopology()` with identical host IPs, background `iperf3`/`ping`, and `1000 pps` `hping3` windows (`t=15..35s`). Note: `syn_fixed_5` and `udp_adaptive` incurred benign-host false-positive DROP rules mid-run. |
-| **C. Separate accuracy, precision, recall, F1, and FPR available for each strategy?** | **YES (in v2 / Detection-Only Follow-Up Runs); NO in v1 (`iot_adaptive/`)** | The original 16 runs (`artifacts/iot_adaptive/`) did not log `flow_predictions.csv`. Follow-up runs in `artifacts/iot_adaptive_detection_only/` (16 runs, `DROP` disabled) and `artifacts/iot_adaptive_v2/` (16 runs, `DROP` enabled) added `flow_predictions.csv` + `scripts/evaluate_iot_classification.py` (`artifacts/track3_final_comparison_report.md`), reporting both unique-flow (5-tuple max-confidence) and per-observation Accuracy, Precision, Recall, F1, and FPR (with 95% Wilson CIs) for `fixed_2`, `fixed_1`, `threshold`, and `adaptive`. |
-| **D. Is ML prediction confidence actually connected to the adaptive urgency mechanism?** | **PARTIALLY (Binary Only, NOT Continuous Confidence)** | `inspect_and_mitigate_flows` computes `prob_attack`, compares it to `0.5`, and increments `total_attacks_detected`. `flow_stats_reply_handler` (`controller/ddos_detector.py:602,609-613`) passes integer `attacks_in_poll` to `compute_iot_urgency_signal()`, which maps `attacks_in_poll > 0` to binary `attack_boost = 1.0` (`0.0` otherwise, line 147). Continuous `prob_attack` is **not** connected to urgency fusion. |
-| **E. Does the system automatically install DROP rules after ML detection?** | **YES** | Immediately upon `is_attack == True` (after `PROTECTED_IPS`, `is_ip_blocked`, and the `<5 pkt / <15 pps / <20 kbps` guard), `controller/ddos_detector.py:532-538` calls `install_drop_rule(dp, src_ip, priority=65535, idle_timeout=60, hard_timeout=120)`. Verified in all 12 Track 3 attack manifests (`ovs_blocked_ips` non-empty, `attack_ping_loss_pct == 100.0%`). |
-| **F. Are Track 2 and Track 3 monitoring equations identical or different?** | **DIFFERENT** | **Track 2** (`adaptive_monitoring/ryu_app.py:135-150`) uses 1 signal (bottleneck `util` on `s2-eth2`), $\text{slope}=|\text{util}-\text{last\_util}|/\Delta t$, and raw $\max(0, \text{util}-\text{last\_util})$. **Track 3** (`controller/ddos_detector.py:94-193` $\to$ `adaptive_monitoring/logic.py:73-96`) uses 4-signal `max(...)` urgency fusion (`port_util`, `packetin_stress`, `flow_stress`, binary `attack_boost`) fed into `logic.adaptive_interval()`, which differentiates EWMA: $(\bar{U}_k - \bar{U}_{k-1})/\Delta t$ for both $|\text{slope}|$ and $\max(0, \text{slope})$. |
+| **A. Same LightGBM model, feature set, and threshold used across Fixed, Threshold, and Adaptive?** | **YES** | `LiveDDoSDetectorApp.__init__` (`controller/ddos_detector.py:249-280`) loads `artifacts/models/best_model_mininet.joblib` (`threshold=0.500`), and `extract_feature_vector()` extracts the exact same 18 `KAGGLE_FEATURE_COLUMNS` regardless of `self.monitor_strategy` (`fixed_5`/`fixed_2`, `fixed_1`, `threshold`, `adaptive`). |
+| **B. All strategies evaluated on the same topology and identical attack scenarios?** | **YES** (with $N=1$ per cell) | `scripts/run_iot_adaptive_eval.py` loops all 4 strategies $\times$ 4 scenarios (`syn`, `udp`, `icmp`, `benign`) on `IoTTopology()` with identical host IPs, TCP `iperf3`/ICMP `ping` background traffic, and `1,000 pps` `hping3` bursts (`t=15..35s`). |
+| **C. Separate Accuracy, Precision, Recall, F1, and FPR available for each strategy?** | **YES in `iot_adaptive_v2/` & `iot_adaptive_detection_only/`; NO in historical `iot_adaptive/`** | Historical v1 (`artifacts/iot_adaptive/`) did not write `flow_predictions.csv`. `scripts/evaluate_iot_classification.py` evaluates `artifacts/iot_adaptive_detection_only/` and `artifacts/iot_adaptive_v2/` separately (`artifacts/track3_final_comparison_report.md`), reporting both unique-flow (max-probability per `(run_id, attack_scenario, 5-tuple)`) and per-observation metrics with 95% Wilson CIs for `fixed_2`, `fixed_1`, `threshold`, and `adaptive`. |
+| **D. Is ML prediction confidence connected to the adaptive urgency mechanism?** | **PARTIALLY (Binary Only, NOT Continuous Confidence)** | `inspect_and_mitigate_flows` compares `prob_attack` to `0.500` and increments `total_attacks_detected`. `flow_stats_reply_handler` (`controller/ddos_detector.py:761,768-776`) passes integer `attacks_in_poll` to `compute_iot_urgency_signal()`, which maps `attacks_in_poll > 0` to binary `attack_boost = 1.0` (`0.0` otherwise, `line 147`). Continuous `prob_attack` is **not** passed into urgency fusion. |
+| **E. Does the system automatically install DROP rules after ML detection?** | **YES when Mitigation Enabled; NO when `--disable-mitigation` set** | When `_iot_disable_mitigation=False`, `controller/ddos_detector.py:681-687` calls `install_drop_rule(dp, src_ip, priority=65535, idle_timeout=60, hard_timeout=120)` (`12/12` attack runs blocked at `100.0%` attacker loss in both `iot_adaptive/` and `iot_adaptive_v2/`). When `--disable-mitigation` is passed (`iot_adaptive_detection_only/`), `DROP` rules are skipped (`Blocked = DISABLED`, `OVS Dropped Pkts = 0`). |
+| **F. Are Track 2 and Track 3 adaptive equations identical or different?** | **DIFFERENT** | **Track 2** (`adaptive_monitoring/ryu_app.py:132-152`) uses 1 signal (`util` on `s2-eth2`), $\text{slope}=|\text{util}-\text{last\_util}|/\Delta t$, and raw positive step $\max(0, \text{util}-\text{last\_util})$. **Track 3** (`controller/ddos_detector.py:94-193` $\to$ `adaptive_monitoring/logic.py:73-96`) uses 4-signal `max(...)` urgency fusion (`port_util`, `packetin_stress`, `flow_stress`, binary `attack_boost`) fed into `logic.adaptive_interval()`, which differentiates EWMA: $(\bar{U}_k - \bar{U}_{k-1})/\Delta t$ for both $|\text{slope}|$ and $\max(0, \text{slope})$. |
 
 ---
 
@@ -377,8 +381,8 @@ Every number in `adaptive_monitoring/plots/results_summary.md` was verified prog
 
 *Excluded run on disk:* `smoke_burst_adaptive` (`60 s`, `polls=39`, `req=234`, `rep=228`, `tot=462`, `cpu=0.9234 s`, `lat=6.834 s`, `rtt=58.572 ms`).
 
-### 8.2 Track 3: All 16 Raw Experimental Runs Verified (`artifacts/iot_adaptive/`)
-All 16 runs verified identically across `manifest.json`, `controller_summary.json`, `controller_samples.csv`, and `artifacts/iot_adaptive/iot_adaptive_summary.md` ($N=1$ per cell, `40 s` duration, `t=15..35s` attack):
+### 8.2 Track 3 Historical Baseline (`artifacts/iot_adaptive/`, `fixed_5` vs `fixed_1` vs `threshold` vs `adaptive`)
+All 16 runs verified identically across `manifest.json`, `controller_summary.json`, `controller_samples.csv`, and `artifacts/iot_adaptive/iot_adaptive_summary.md` ($N=1$ per cell, `40 s` duration, `t=15..35s` attack). Kept separate from `artifacts/iot_adaptive_v2/` and `artifacts/iot_adaptive_detection_only/`:
 
 | Run ID | Strategy | Attack | Polls | Avg Poll (s) | Req | Rep | Total Msgs | CPU (s) | Detect Lat. (s) | DROP Install (ms) | Blocked | Attacker Loss | OVS Dropped Pkts (Bytes) | Sensor RTT (ms) | Sensor Ping Loss | Sensor iPerf (kbps) | TP / FP (Blocked IPs) |
 |:---|:---|:---|---:|---:|---:|---:|---:|---:|---:|---:| :---:|---:|---:|---:|---:|---:|:---|
@@ -404,21 +408,110 @@ All 16 runs verified identically across `manifest.json`, `controller_summary.jso
 - **Mitigation Latency vs. Detection Latency:** `DROP` rule installation (`install_drop_rule()` wall-clock execution) took `0.0789–1.0677 ms` (`mitigation_rule_install_ms`), whereas **time from attack onset to first detection** (`detection_latency_sec`) ranged from `0.061 s` to `5.531 s` depending on polling phase and interval.
 - **Why `syn_adaptive`, `udp_adaptive`, `icmp_adaptive` all produced `91` total messages (same as `threshold`):** Once LightGBM detects and installs the `DROP` rule at `t ~ 16.9 s`, `compute_iot_urgency_signal()` ignores blocked-IP and stale flows and `attacks_in_poll` returns to `0`, so the polling interval immediately relaxes from `1.22 s` back toward `1.75–1.89 s` (`avg_poll = 1.78–1.80 s`), yielding 23 polls ($46+45=91$ messages)—a **44.2% reduction** vs. `fixed_1` (`163` messages).
 
-### 8.3 Track 3 Follow-Up Per-Strategy Classification Evaluation (`artifacts/iot_adaptive_detection_only/` & `artifacts/iot_adaptive_v2/`)
-Verified from `artifacts/track3_final_comparison_report.md`, `artifacts/iot_adaptive_detection_only/iot_classification_metrics.md`, and `artifacts/iot_adaptive_v2/iot_classification_metrics.md` (`fixed_2`, `fixed_1`, `threshold`, `adaptive` $\times$ `syn`, `udp`, `icmp`, `benign`, `threshold = 0.500`, `obs_matches_controller_summary = True` across all 32 runs):
+### 8.3 Track 3 Mitigation-Enabled Re-Evaluation (`artifacts/iot_adaptive_v2/`, `fixed_2` vs `fixed_1` vs `threshold` vs `adaptive`)
+This suite re-ran the 16-configuration Track 3 mitigation matrix (`DROP` enabled, LightGBM threshold `0.500`), replacing `fixed_5` with `fixed_2` and recording per-evaluation predictions in `flow_predictions.csv`.
 
-| Mode | Strategy | Unique Flows (Benign) | TP / FP / TN / FN | Unique-Flow Acc | Precision | Recall | F1 | FPR (95% Wilson CI) |
-|:---|:---|---:|---|---:|---:|---:|---:|---:|
-| **Detection-Only** (`DROP` off) | `fixed_2` | 3,905 (50) | 3,855 / 0 / 50 / 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0714]` |
-| **Detection-Only** (`DROP` off) | `fixed_1` | 4,749 (50) | 4,699 / 0 / 50 / 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0714]` |
-| **Detection-Only** (`DROP` off) | `threshold` | 5,555 (48) | 5,507 / 3 / 45 / 0 | 0.9995 | 0.9995 | 1.0000 | 0.9997 | 0.0625 `[0.0215, 0.1684]` |
-| **Detection-Only** (`DROP` off) | `adaptive` | 5,632 (50) | 5,582 / 5 / 45 / 0 | 0.9991 | 0.9991 | 1.0000 | 0.9996 | 0.1000 `[0.0435, 0.2136]` |
-| **Mitigation-Enabled** (`v2`) | `fixed_2` | 51 (48) | 3 / 0 / 48 / 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0741]` |
-| **Mitigation-Enabled** (`v2`) | `fixed_1` | 57 (48) | 3 / 0 / 48 / 6 | 0.8947 | 1.0000 | 0.3333 | 0.5000 | 0.0000 `[0.0000, 0.0741]` |
-| **Mitigation-Enabled** (`v2`) | `threshold` | 51 (48) | 3 / 0 / 48 / 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0741]` |
-| **Mitigation-Enabled** (`v2`) | `adaptive` | 51 (48) | 3 / 2 / 46 / 0 | 0.9608 | 0.6000 | 1.0000 | 0.7500 | 0.0417 `[0.0115, 0.1398]` |
+#### 8.3.1 Operational & Mitigation Telemetry (`artifacts/iot_adaptive_v2/iot_adaptive_summary.md`)
 
-*(Note: `volumetric_guard` skipped `1,053–4,027` low-volume flows in detection-only runs and `36–270` in `v2`; `n = 48–50` unique benign 5-tuples gives overlapping 95% Wilson FPR confidence intervals across strategies.)*
+| Run ID | Strategy | Attack | Total Msgs | Avg Poll (s) | Detect Latency (s) | DROP Install (ms) | Blocked | Attacker Loss | OVS Dropped Pkts | Sensor RTT (ms) | Sensor Loss | Sensor iPerf (kbps) | False Positives | CPU (s) |
+|:---|:---|:---|---:|---:|---:|---:| :---:|---:|---:|---:|---:|---:|---:|---:|
+| `syn_fixed_2` | `fixed_2` | `syn` | 83 | 2.00 | 1.101 | 0.144 | YES | 100.0% | 18,541 | 12.39 | 2.5% | 99.4 | 0 | 1.8474 |
+| `syn_fixed_1` | `fixed_1` | `syn` | 163 | 1.00 | 1.208 | 0.145 | YES | 100.0% | 18,892 | 12.39 | 0.0% | 99.4 | 0 | 3.3664 |
+| `syn_threshold` | `threshold` | `syn` | 91 | 1.80 | 1.153 | 0.160 | YES | 100.0% | 18,910 | 12.40 | 0.0% | 99.5 | 0 | 2.2358 |
+| `syn_adaptive` | `adaptive` | `syn` | 95 | 1.76 | 2.007 | 0.250 | YES | 100.0% | 18,107 | 12.37 | 0.0% | 99.4 | 1 (`10.0.0.5`) | 3.1926 |
+| `udp_fixed_2` | `fixed_2` | `udp` | 83 | 2.00 | 1.091 | 0.153 | YES | 100.0% | 18,602 | 12.36 | 0.0% | 99.5 | 0 | 1.5394 |
+| `udp_fixed_1` | `fixed_1` | `udp` | 163 | 1.00 | 1.199 | 0.169 | YES | 100.0% | 18,465 | 12.43 | 0.0% | 99.4 | 0 | 2.6065 |
+| `udp_threshold` | `threshold` | `udp` | 91 | 1.80 | 1.181 | 0.151 | YES | 100.0% | 17,915 | 12.52 | 0.0% | 99.4 | 0 | 1.7498 |
+| `udp_adaptive` | `adaptive` | `udp` | 91 | 1.80 | 1.975 | 0.211 | YES | 100.0% | 16,399 | 12.62 | 0.0% | 99.4 | 0 | 2.3639 |
+| `icmp_fixed_2` | `fixed_2` | `icmp` | 83 | 2.00 | 1.073 | 0.550 | YES | 100.0% | 17,253 | 12.62 | 0.0% | 99.5 | 0 | 0.4240 |
+| `icmp_fixed_1` | `fixed_1` | `icmp` | 163 | 1.00 | 1.015 | 0.598 | YES | 100.0% | 17,702 | 12.60 | 0.0% | 99.4 | 0 | 0.7523 |
+| `icmp_threshold` | `threshold` | `icmp` | 91 | 1.80 | 1.014 | 0.883 | YES | 100.0% | 18,224 | 12.59 | 0.0% | 99.4 | 0 | 0.4829 |
+| `icmp_adaptive` | `adaptive` | `icmp` | 91 | 1.78 | 1.865 | 0.964 | YES | 100.0% | 16,690 | 12.63 | 0.0% | 99.4 | 1 (`10.0.0.5`) | 0.3851 |
+| `benign_fixed_2` | `fixed_2` | `benign` | 79 | 2.00 | N/A | N/A | N/A | N/A | 0 | 12.53 | 0.0% | 99.3 | 0 | 0.3799 |
+| `benign_fixed_1` | `fixed_1` | `benign` | 159 | 1.00 | N/A | N/A | N/A | N/A | 0 | 12.64 | 0.0% | 99.4 | 0 | 0.6586 |
+| `benign_threshold` | `threshold` | `benign` | 83 | 2.00 | N/A | N/A | N/A | N/A | 0 | 12.84 | 0.0% | 99.4 | 0 | 0.3990 |
+| `benign_adaptive` | `adaptive` | `benign` | 87 | 1.85 | N/A | N/A | N/A | N/A | 0 | 12.74 | 0.0% | 99.4 | 0 | 0.3775 |
+
+#### 8.3.2 Data Validation, Classification Metrics & Guard Skips (`artifacts/iot_adaptive_v2/iot_classification_metrics.json`)
+- **Validation Parity:** Across all `16/16` runs in `v2`, `len(flow_predictions.csv) == controller_summary.json["predictions_logged"]` (`obs_matches_controller_summary = True`), confirming `Raw Eval Obs` (`796–1,600`) counts strictly post-guard LightGBM calls. Unique-flow deduplication keys on `(run_id, attack_scenario, src_ip, dst_ip, protocol, src_port, dst_port)` using `max(prediction_probability)` and `max(ground_truth)` across polls so independent scenarios/runs never merge.
+- **Why `fixed_1` recorded `FN = 6` (`Recall = 0.3333`) under Active Mitigation:** Verified directly in `flow_predictions.csv`: in `syn_fixed_1` at `elapsed_sec = 15.171 s` (immediately after flood onset `t = 15.0 s`), 5 ephemeral source ports (`1578, 1600, 1608, 1632, 1656`) had initial `prediction_probability = 0.005295 < 0.500`; on the next poll (`16.244 s`), port `1578` scored `0.998801`, triggering `install_drop_rule(10.0.0.11)`, which masked `10.0.0.11` under `already_blocked` before ports `1600, 1608, 1632, 1656` could be re-evaluated (`FN = 4`). Similarly in `udp_fixed_1`, 2 initial ports (`1136, 1168`) scored `0.009839` at `15.194 s` before port `1103` triggered blocking (`0.998801`) at `16.235 s` (`FN = 2`). Note that host-level mitigation still succeeded (`Blocked = YES`, `100.0%` attacker loss, `0.0%` sensor loss).
+
+| View | Strategy | Unique / Obs Count | Benign Flows | TP | FP | TN | FN | Accuracy | Precision | Recall | F1-score | FPR (95% Wilson CI) |
+|:---|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Unique-Flow** | `fixed_2` | 51 | 48 | 3 | 0 | 48 | 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0741]` |
+| **Unique-Flow** | `fixed_1` | 57 | 48 | 3 | 0 | 48 | 6 | 0.8947 | 1.0000 | 0.3333 | 0.5000 | 0.0000 `[0.0000, 0.0741]` |
+| **Unique-Flow** | `threshold` | 51 | 48 | 3 | 0 | 48 | 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0741]` |
+| **Unique-Flow** | `adaptive` | 51 | 48 | 3 | 2 | 46 | 0 | 0.9608 | 0.6000 | 1.0000 | 0.7500 | 0.0417 `[0.0115, 0.1398]` |
+| **Per-Observation** | `fixed_2` | 796 | — | 3 | 0 (`0 post-35s / 0 benign`) | 793 | 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 |
+| **Per-Observation** | `fixed_1` | 1,600 | — | 3 | 0 (`0 post-35s / 0 benign`) | 1,590 | 7 | 0.9956 | 1.0000 | 0.3000 | 0.4615 | 0.0000 |
+| **Per-Observation** | `threshold` | 885 | — | 3 | 0 (`0 post-35s / 0 benign`) | 882 | 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 |
+| **Per-Observation** | `adaptive` | 863 | — | 3 | 2 (`0 post-35s / 2 benign`) | 858 | 0 | 0.9977 | 0.6000 | 1.0000 | 0.7500 | 0.0023 |
+
+**Pre-ML Guard Skips (`artifacts/iot_adaptive_v2/`):**
+
+| Strategy | Non-IP | Protected IP | Already Blocked | Volumetric Guard | Total Skipped |
+|:---|---:|---:|---:|---:|---:|
+| `fixed_2` | 439 | 10,215 | 18,499 | 36 | 29,189 |
+| `fixed_1` | 1,015 | 22,110 | 40,500 | 270 | 63,895 |
+| `threshold` | 513 | 13,187 | 23,902 | 41 | 37,643 |
+| `adaptive` | 295 | 21,522 | 39,112 | 148 | 61,077 |
+
+---
+
+### 8.4 Track 3 Detection-Only Evaluation (`artifacts/iot_adaptive_detection_only/`, `DROP` Disabled)
+Verified from `artifacts/iot_adaptive_detection_only/iot_adaptive_summary.md`, `iot_classification_metrics.{md,json}`, and `artifacts/track3_final_comparison_report.md` (`obs_matches_controller_summary = True` across all `16/16` runs; `Blocked = DISABLED`, `OVS Dropped Pkts = 0`). Disabling automatic `DROP` rules keeps all active attacker 5-tuples exposed to repeated polling cycles, yielding `37,336–188,243` LightGBM evaluations per strategy (`3,905–5,632` unique flows).
+
+#### 8.4.1 Operational Telemetry with Mitigation Disabled (`iot_adaptive_detection_only/iot_adaptive_summary.md`)
+
+| Run ID | Strategy | Attack | Total Msgs | Avg Poll (s) | Detect Latency (s) | DROP Install (ms) | Blocked | Attacker Loss | OVS Dropped Pkts | Sensor RTT (ms) | Sensor Loss | Sensor iPerf (kbps) | False Positives | CPU (s) |
+|:---|:---|:---|---:|---:|---:|---:| :---:|---:|---:|---:|---:|---:|---:|---:|
+| `syn_fixed_2` | `fixed_2` | `syn` | 79 | 2.00 | 1.198 | 0.000 | DISABLED | 0.0% | 0 | 12.34 | 0.0% | 99.4 | 0 | 3.7774 |
+| `syn_fixed_1` | `fixed_1` | `syn` | 159 | 1.00 | 1.076 | 0.000 | DISABLED | 0.0% | 0 | 12.33 | 0.0% | 99.4 | 0 | 12.2725 |
+| `syn_threshold` | `threshold` | `syn` | 187 | 0.76 | 1.075 | 0.000 | DISABLED | 0.0% | 0 | 12.21 | 0.0% | 99.4 | 3 | 27.0837 |
+| `syn_adaptive` | `adaptive` | `syn` | 131 | 1.20 | 1.020 | 0.000 | DISABLED | 0.0% | 0 | 12.20 | 0.0% | 99.4 | 3 | 15.0848 |
+| `udp_fixed_2` | `fixed_2` | `udp` | 79 | 2.00 | 1.217 | 0.000 | DISABLED | 0.0% | 0 | 12.31 | 0.0% | 99.4 | 0 | 8.7410 |
+| `udp_fixed_1` | `fixed_1` | `udp` | 159 | 1.00 | 1.228 | 0.000 | DISABLED | 0.0% | 0 | 12.36 | 0.0% | 99.4 | 0 | 16.3661 |
+| `udp_threshold` | `threshold` | `udp` | 211 | 0.73 | 1.103 | 0.000 | DISABLED | 0.0% | 0 | 12.20 | 0.0% | 99.5 | 0 | 27.2192 |
+| `udp_adaptive` | `adaptive` | `udp` | 123 | 1.25 | 1.829 | 0.000 | DISABLED | 0.0% | 0 | 12.29 | 0.0% | 98.9 | 1 | 17.7247 |
+| `icmp_fixed_2` | `fixed_2` | `icmp` | 79 | 2.00 | 1.111 | 0.000 | DISABLED | 0.0% | 0 | 12.39 | 0.0% | 99.3 | 0 | 0.4221 |
+| `icmp_fixed_1` | `fixed_1` | `icmp` | 159 | 1.00 | 0.122 | 0.000 | DISABLED | 0.0% | 0 | 12.38 | 0.0% | 99.4 | 0 | 0.7518 |
+| `icmp_threshold` | `threshold` | `icmp` | 211 | 0.73 | 1.018 | 0.000 | DISABLED | 0.0% | 0 | 12.32 | 0.0% | 99.4 | 0 | 0.9742 |
+| `icmp_adaptive` | `adaptive` | `icmp` | 127 | 1.24 | 1.663 | 0.000 | DISABLED | 0.0% | 0 | 12.36 | 0.0% | 99.4 | 0 | 0.6171 |
+| `benign_fixed_2` | `fixed_2` | `benign` | 79 | 2.00 | N/A | N/A | DISABLED | N/A | 0 | 12.45 | 0.0% | 99.5 | 0 | 0.3748 |
+| `benign_fixed_1` | `fixed_1` | `benign` | 159 | 1.00 | N/A | N/A | DISABLED | N/A | 0 | 12.41 | 0.0% | 99.4 | 0 | 0.6955 |
+| `benign_threshold` | `threshold` | `benign` | 79 | 2.00 | N/A | N/A | DISABLED | N/A | 0 | 12.37 | 0.0% | 99.4 | 0 | 0.3768 |
+| `benign_adaptive` | `adaptive` | `benign` | 91 | 1.79 | N/A | N/A | DISABLED | N/A | 0 | 12.30 | 0.0% | 99.4 | 1 | 0.4309 |
+
+*(Note: Without active `DROP` mitigation, ongoing attacks sustain high urgency signals, causing `threshold` to stay locked near `0.5 s` [`187–211` msgs, `27.08–27.22 s` CPU on SYN/UDP] while `adaptive` adapts downward to `1.20–1.25 s` average poll [`123–131` msgs, `15.08–17.72 s` CPU].)*
+
+#### 8.4.2 Unique-Flow & Per-Observation Classification Metrics (`artifacts/iot_adaptive_detection_only/`)
+In **Unique-Flow** evaluation (`max(prediction_probability)` per `(run_id, attack_scenario, 5-tuple)`), every strategy achieves **`1.0000` Recall**. In **Per-Observation** evaluation across polls, `ground_truth = 1` applies strictly to `15.0 <= elapsed_sec <= 35.0`, so lingering unmitigated attacker OVS entries surviving in the switch flow table after `t = 35.0 s` (`t = 35.1..40.0 s`, due to `idle_timeout >= 20 s`) evaluate as `ground_truth = 0` and inflate raw per-observation `FP`. Below, total `FP` is explicitly decomposed into **Post-35s Attacker Entries** vs. **True Benign Host FPs** (`10.0.0.2`, `10.0.0.3`, `10.0.0.5`):
+
+| View | Strategy | Unique / Obs Count | Benign Flows | TP | FP (Total) | FP Split (Post-35s Attacker / True Benign) | TN | FN | Accuracy | Precision | Recall | F1-score | FPR (95% Wilson CI for Unique) |
+|:---|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Unique-Flow** | `fixed_2` | 3,905 | 50 | 3,855 | 0 | — | 50 | 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0714]` |
+| **Unique-Flow** | `fixed_1` | 4,749 | 50 | 4,699 | 0 | — | 50 | 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0714]` |
+| **Unique-Flow** | `threshold` | 5,555 | 48 | 5,507 | 3 | — | 45 | 0 | 0.9995 | 0.9995 | 1.0000 | 0.9997 | 0.0625 `[0.0215, 0.1684]` |
+| **Unique-Flow** | `adaptive` | 5,632 | 50 | 5,582 | 5 | — | 45 | 0 | 0.9991 | 0.9991 | 1.0000 | 0.9996 | 0.1000 `[0.0435, 0.2136]` |
+| **Per-Observation** | `fixed_2` | 37,336 | — | 34,739 | 1,821 | `1,821 / 0` | 776 | 0 | 0.9512 | 0.9502 | 1.0000 | 0.9745 | 0.7012 |
+| **Per-Observation** | `fixed_1` | 94,676 | — | 84,712 | 8,397 | `8,397 / 0` | 1,564 | 3 | 0.9113 | 0.9098 | 1.0000 | 0.9528 | 0.8430 |
+| **Per-Observation** | `threshold` | 188,243 | — | 170,662 | 16,020 | `16,011 / 9` | 1,561 | 0 | 0.9149 | 0.9142 | 1.0000 | 0.9552 | 0.9112 |
+| **Per-Observation** | `adaptive` | 105,466 | — | 93,994 | 9,894 | `9,884 / 10` | 1,578 | 0 | 0.9062 | 0.9048 | 1.0000 | 0.9500 | 0.8624 |
+
+#### 8.4.3 Pre-ML Guard Skip Audit & Malicious-Flow Analysis (`artifacts/iot_adaptive_detection_only/`)
+
+| Strategy | Scenario (`benign` / `icmp` / `syn` / `udp`) | Non-IP (`GT=0`) | Protected IP (`GT=0`) | Already Blocked | Volumetric Guard | Total Skipped |
+|:---|:---|---:|---:|---:|---:|---:|
+| `fixed_2` | `benign` / `icmp` / `syn` / `udp` | 79 / 106 / 120 / 99 (**404**) | 208 / 214 / 10,234 / 220 (**10,876**) | **0** | 14 / 11 / 979 / 1,037 (**2,041**) | **13,321** |
+| `fixed_1` | `benign` / `icmp` / `syn` / `udp` | 103 / 122 / 268 / 171 (**664**) | 408 / 436 / 37,441 / 433 (**38,718**) | **0** | 17 / 18 / 891 / 127 (**1,053**) | **40,435** |
+| `threshold` | `benign` / `icmp` / `syn` / `udp` | 79 / 245 / 204 / 412 (**940**) | 200 / 537 / 87,672 / 533 (**88,942**) | **0** | 11 / 17 / 1,820 / 2,179 (**4,027**) | **93,909** |
+| `adaptive` | `benign` / `icmp` / `syn` / `udp` | 43 / 108 / 94 / 135 (**380**) | 222 / 331 / 45,199 / 322 (**46,074**) | **0** | 5 / 12 / 832 / 1,537 (**2,386**) | **48,840** |
+
+- **Guard Attribution Findings (`artifacts/track3_final_comparison_report.md`):**
+  1. **`protected_ip`: `0` malicious flows (`GT = 1`) skipped.** `PROTECTED_IPS` (`10.0.0.100`, `127.0.0.1`, `0.0.0.0`) is disjoint from attacker IPs (`10.0.0.11`–`.13`); the elevated `syn` counts (`10,234–87,672`) correspond strictly to victim server (`10.0.0.100`) SYN-ACK reverse reply flows.
+  2. **`non_ip`: `0` malicious IPv4 flows (`GT = 1`) skipped.**
+  3. **`volumetric_guard` Disclosure:** Because `controller/ddos_detector.py` tracks `volumetric_guard` as an aggregate per-run counter without logging per-skipped-row ground truth, exact `GT = 1` vs. `GT = 0` counts cannot be separated retroactively from saved CSVs. However, comparing `benign`/`icmp` (`5–18` skips/run) against random-port `syn`/`udp` flood runs (`127–2,179` skips/run) reveals `~110–2,160` excess skips per flood run, showing that low-packet-count (`pktcount < 5`, `pktrate < 15`, `tot_kbps < 20.0`) flood entries generated in random-port `syn`/`udp` bursts were filtered before ML inference.
+  4. **Benign Sample Size Sufficiency:** With only **`48–50` unique benign 5-tuples** per strategy (`~12` per run, `<1.5%` of total unique flows in detection-only runs), a single false positive shifts FPR by `~0.020`, and 95% Wilson confidence intervals overlap (`[0.0000, 0.0714]` for `0/50` vs. `[0.0215, 0.1684]` for `3/48` vs. `[0.0435, 0.2136]` for `5/50`). The benign sample size is therefore **underpowered for statistically separating strategy FPRs**.
 
 ---
 
@@ -445,37 +538,53 @@ Verified directly from raw `adaptive_monitoring/results/*/manifest.json` and mat
 | `threshold` | `ramp` | 3 | $394.0 \pm 6.9$ | $1.03 \pm 0.08$ | $5.13 \pm 0.00$ | $5.3193 \pm 0.0021$ | $21.35 \pm 0.12$ | 0.00% | 100% | $0.1553 \pm 0.0015$ |
 | `adaptive` | `ramp` | 3 | $222.0 \pm 0.0$ | $2.36 \pm 0.08$ | $5.13 \pm 0.00$ | $5.3214 \pm 0.0062$ | $21.21 \pm 0.17$ | 0.00% | 100% | $0.1157 \pm 0.0005$ |
 
-- **Verified Adaptive vs. Fixed-1.0s Message Reductions:**
-  - `stable`: **45.6%** fewer messages (`342.0 -> 186.0`); **26.2%** lower controller CPU (`0.1445 -> 0.1067 s`).
-  - `burst`: **31.6%** fewer messages (`342.0 -> 234.0`), with detection latency `3.07 s` vs. `2.28 s` (`+0.79 s`), **30.0%** faster detection than `fixed_2` (`4.39 s`) and `threshold` (`4.36 s`).
-  - `ramp`: **35.1%** fewer messages (`342.0 -> 222.0`); `threshold` increased messages to `394.0` (`+15.2%` over `fixed_1`) because `60%` stage-2 load kept `threshold` pinned at `0.5 s`.
+- **Verified Track 2 Sweep Findings ($N=1$, `cap5`, `cap20`, `bd4`, `bd12`):**
+  - **Capacity scaling (`cap5` / `cap20`):** `adaptive` lowered message overhead by `35.1%` (`342 -> 222` msgs) under both $5\text{ Mbps}$ and $20\text{ Mbps}$ bottleneck capacities with `0.00%` loss; latency improved at `cap20` (`3.012 s` vs `4.422 s` for `threshold`), while `cap5` yielded `4.170 s` vs `2.385 s` for `fixed_1`.
+  - **Burst duration (`bd4` / `bd12`):** Shorter `4 s` bursts showed faster relaxation (`210` msgs, `-38.6%` vs `fixed_1`), while `12 s` bursts stayed responsive longer (`246` msgs, `-28.1%` vs `fixed_1`, maintaining `2.998 s` detection latency vs `4.415 s` for `threshold`).
 
-### 9.2 Track 3 Aggregated Summary by Strategy (Across `syn`, `udp`, `icmp`, `benign`)
+### 9.2 Track 3 Aggregated Summaries by Strategy (Historical v1, v2 Mitigation, and Detection-Only Separated)
 
-| Strategy | Attack Msgs (SYN/UDP/ICMP) | Benign Msgs | Overhead vs `fixed_1` (Attack / Benign) | Mean Attack Det. Latency (s) | Mean DROP Install (ms) | Attack Blocked | Total False Positives | Mean Attack CPU (s) |
+#### Historical Baseline v1 (`artifacts/iot_adaptive/`)
+| Strategy | Mean Attack Msgs (SYN/UDP/ICMP) | Benign Msgs | Overhead vs `fixed_1` (Attack / Benign) | Mean Attack Det. Latency (s) | Mean DROP Install (ms) | Attack Blocked | Total False Positives | Mean Attack CPU (s) |
 |:---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `fixed_5` | 35 | 31 | -78.5% / -80.5% | 3.656 | 0.229 | 3 / 3 | 3 (`syn_fixed_5`) | 2.4653 |
-| `fixed_1` | 163 | 159 | Baseline | 0.815 | 0.318 | 3 / 3 | 0 | 2.1694 |
-| `threshold` | 91 | 79 | -44.2% / -50.3% | 1.173 | 0.376 | 3 / 3 | 0 | 1.4956 |
-| `adaptive` | 91 | 87 | -44.2% / -45.3% | 1.888 | 0.527 | 3 / 3 | 1 (`udp_adaptive`) | 1.9059 |
+| `fixed_5` | 35.0 | 31 | -78.5% / -80.5% | 3.656 | 0.229 | 3 / 3 | 3 (`syn_fixed_5`) | 2.4653 |
+| `fixed_1` | 163.0 | 159 | Baseline | 0.815 | 0.318 | 3 / 3 | 0 | 2.1694 |
+| `threshold` | 91.0 | 79 | -44.2% / -50.3% | 1.173 | 0.376 | 3 / 3 | 0 | 1.4956 |
+| `adaptive` | 91.0 | 87 | -44.2% / -45.3% | 1.888 | 0.527 | 3 / 3 | 1 (`udp_adaptive`) | 1.9059 |
+
+#### Mitigation-Enabled Re-Evaluation v2 (`artifacts/iot_adaptive_v2/`)
+| Strategy | Mean Attack Msgs | Benign Msgs | Overhead vs `fixed_1` (Attack / Benign) | Mean Attack Det. Latency (s) | Mean DROP Install (ms) | Attack Blocked | Unique-Flow F1 | Benign Host FPs | Mean Attack CPU (s) |
+|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `fixed_2` | 83.0 | 79 | -49.1% / -50.3% | 1.088 | 0.282 | 3 / 3 | 1.0000 | 0 | 1.2703 |
+| `fixed_1` | 163.0 | 159 | Baseline | 1.141 | 0.304 | 3 / 3 | 0.5000 (`FN=6`) | 0 | 2.2417 |
+| `threshold` | 91.0 | 83 | -44.2% / -47.8% | 1.116 | 0.398 | 3 / 3 | 1.0000 | 0 | 1.4895 |
+| `adaptive` | 92.3 | 87 | -43.4% / -45.3% | 1.949 | 0.475 | 3 / 3 | 0.7500 | 2 | 1.9805 |
+
+#### Detection-Only Evaluation (`artifacts/iot_adaptive_detection_only/`, `DROP` Disabled)
+| Strategy | Mean Attack Msgs | Benign Msgs | Overhead vs `fixed_1` (Attack / Benign) | Mean Attack Det. Latency (s) | Mean Attack CPU (s) | Unique-Flow Recall | Unique-Flow F1 | Unique-Flow FPR (95% CI) |
+|:---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `fixed_2` | 79.0 | 79 | -50.3% / -50.3% | 1.175 | 4.3135 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0714]` |
+| `fixed_1` | 159.0 | 159 | Baseline | 0.809 | 9.7968 | 1.0000 | 1.0000 | 0.0000 `[0.0000, 0.0714]` |
+| `threshold` | 203.0 | 79 | +27.7% / -50.3% | 1.065 | 18.4257 | 1.0000 | 0.9997 | 0.0625 `[0.0215, 0.1684]` |
+| `adaptive` | 127.0 | 91 | -20.1% / -42.8% | 1.504 | 11.1422 | 1.0000 | 0.9996 | 0.1000 `[0.0435, 0.2136]` |
 
 ---
 
 ## 10. Limitations & Contradictions Found in Repository
 
 ### 10.1 Contradictory or Outdated Documentation Numbers
-1. **`README.md` (Resolved in Working Tree):** Previously listed `87.78%` F1 / `0.56 ms`, `43.6%` / `32.7%` / `330` messages, and `sklearn.pipeline.Pipeline` usage; updated to match `mininet_evaluation_summary.json` and `results_summary.md`.
-2. **`iot_adaptive_summary.md` Column Label:** Labels `sensor_iperf_kbps` as `"Sensor UDP (kbps)"`, whereas `scripts/run_iot_adaptive_eval.py:278` executes **TCP** `iperf3` (`-b 96K` without `-u`).
-3. **Track 3 v1 vs. v2/Detection-Only Coverage:** `artifacts/iot_adaptive/` used `fixed_5` and had no `flow_predictions.csv`; `artifacts/iot_adaptive_v2/` and `artifacts/iot_adaptive_detection_only/` replaced `fixed_5` with `fixed_2` and logged `flow_predictions.csv`. In `v2`, `fixed_1` recorded `FN = 6` (`Recall = 0.3333`) and `syn_fixed_2` recorded `2.5%` sensor loss (`N = 1`).
+1. **`README.md` Remaining Inconsistencies:** While `README.md` was updated with `0.9914` F1 and Track 2 (`186.0` / `234.0` / `222.0` msgs), `README.md:78` still states `"69 passing unit tests"`, whereas the repository currently contains `80` `test_*` functions across `tests/` (`73`) and `adaptive_monitoring/tests/` (`7`). `README.md:218` references strict `sklearn.pipeline.Pipeline` usage, whereas `scripts/train_and_evaluate_mininet.py` trains raw NumPy arrays directly.
+2. **`iot_adaptive_summary.md` Column Label:** Labels `sensor_iperf_kbps` as `"Sensor UDP (kbps)"` across `iot_adaptive/`, `iot_adaptive_v2/`, and `iot_adaptive_detection_only/`, whereas `scripts/run_iot_adaptive_eval.py:278` executes **TCP** `iperf3` (`-b 96K` without `-u`).
+3. **Track 3 Directory Divergence & Packaging:** `scripts/package_evaluations.py` / `Evaluations/03_IoT_Adaptive_Defense/` currently packages the historical `artifacts/iot_adaptive/` baseline (`fixed_5`, no `flow_predictions.csv`), while the newer `artifacts/iot_adaptive_v2/` (`fixed_2`, `FN=6` on `fixed_1`, `2.5%` sensor loss in `syn_fixed_2`) and `artifacts/iot_adaptive_detection_only/` suites plus `artifacts/track3_final_comparison_report.md` reside in `artifacts/`.
 
 ### 10.2 Technical & Experimental Limitations
-1. **Track 2 vs. Track 3 Equation Divergence:** `adaptive_monitoring/ryu_app.py` and `adaptive_monitoring/logic.py` implement different slope/surge definitions (see Section 5.1 & 7.3F).
-2. **Track 3 Sample Size ($N=1$):** Each of the 16 IoT cells ran only once; no multi-seed mean/standard deviation exists for Track 3, and `syn_fixed_5` (3 FPs) and `udp_adaptive` (1 FP) reflect single-run artifacts (`h_camera1` `10.0.0.5` and sensors `10.0.0.2/3` flagged during high flow churn).
-3. **No Continuous Confidence in Urgency Fusion:** `attack_boost` is binary (`{0.0, 1.0}`); furthermore, `port_util` scans `tot_kbps` *before* skipping blocked-IP rows (`controller/ddos_detector.py:113-125`), and `packetins` is not divided by `elapsed_sec` (not true velocity).
-4. **Slowloris FPR & Imbalanced ICMP Test Runs:** Mininet LightGBM has `7.54%` FPR on `run_11_lowrate_slowloris`, and `run_08_icmp_flood` / `run_09_icmp_smurf` only contain `24` attack rows each.
-5. **Pre-ML Volumetric Guard:** `controller/ddos_detector.py:497` bypasses ML inference when `pktcount < 5 and pktrate < 15 and tot_kbps < 20.0`, meaning very stealthy low-rate single-flow probes below those thresholds are not evaluated by LightGBM in live mode.
-6. **Unimplemented Planned Features:** Alternate-path rerouting (`s1->s4->s5->s6`) and `dashboard/` remain unimplemented stubs.
-7. **Local Test Environment Note:** During this audit on macOS (`Python 3.14`), `pytest` was not installed locally, so `pytest tests adaptive_monitoring/tests` was not re-executed during this audit (`py_compile` and `validate_testbed_target` passed).
+1. **Track 2 vs. Track 3 Equation Divergence:** `adaptive_monitoring/ryu_app.py:132-152` and `adaptive_monitoring/logic.py:73-96` implement different slope/surge definitions (Section 5.1 & 7.3F).
+2. **Track 3 Sample Size ($N=1$) & Underpowered Benign Sample (`n = 48–50`):** Every cell in `iot_adaptive/`, `iot_adaptive_v2/`, and `iot_adaptive_detection_only/` ran once ($N=1$), with only `48–50` unique benign 5-tuples per strategy (`~0.020` FPR resolution), causing overlapping 95% Wilson confidence intervals across strategies.
+3. **No Continuous Confidence in Urgency Fusion:** `attack_boost` is binary (`{0.0, 1.0}`); `port_util` scans `tot_kbps` *before* skipping blocked-IP rows (`controller/ddos_detector.py:113-125`), and `packetins` (`line 145`) is not divided by `elapsed_sec` (not true velocity).
+4. **Slowloris FPR & Imbalanced ICMP Test Runs:** Mininet LightGBM has `7.54%` FPR on `run_11_lowrate_slowloris`, and `run_08_icmp_flood` / `run_09_icmp_smurf` contain only `24` attack rows each.
+5. **Pre-ML Volumetric Guard & Aggregate Counter:** `controller/ddos_detector.py:590` bypasses ML inference when `pktcount < 5 and pktrate < 15 and tot_kbps < 20.0`, and logs `volumetric_guard` only as an aggregate counter without per-skipped-row ground truth.
+6. **Unimplemented Planned Features:** Track 2 alternate-path rerouting (`s1->s4->s5->s6`) and `dashboard/` (`# Stub`) remain unimplemented.
+7. **Local macOS Test Environment Note:** On macOS (`Python 3.14`), stdlib-only discovery cannot run test modules importing `pytest` or `joblib` (`test_detector.py`, `test_features.py`, `test_logic.py`, `test_detector_live.py`); only stdlib modules (`test_stats_collector.py`, `test_topo_iot.py`, `test_traffic_cleanup.py`) run cleanly in the macOS sandbox (`52` test methods passed; `test_detector_live.py` was previously executed at `16/16` passing on Ubuntu VM before adding `test_detection_only_mode_evaluates_all_flows_without_blocking`, after which it passed `py_compile`).
 
 ---
 
@@ -485,11 +594,12 @@ Verified directly from raw `adaptive_monitoring/results/*/manifest.json` and mat
 |---|---|---|
 | **18-Feature OpenFlow Parity Engine** | Implemented & Unit-Tested + Live-Run | `controller/ryu_apps/stats_collector.py`, `tests/test_stats_collector.py` |
 | **Scenario-Separated Mininet Re-Training (Phase 1.5b)** | Implemented & Evaluated (`186,899` rows) | `scripts/preprocess_mininet.py`, `scripts/train_and_evaluate_mininet.py`, `artifacts/mininet/mininet_evaluation_summary.json` |
-| **Line-Rate OpenFlow `DROP` Mitigation (`priority=65535`)** | Implemented, Unit-Tested & Live-Verified (`12/12` runs) | `mitigation/flow_rules.py`, `tests/test_detector_live.py`, `artifacts/iot_adaptive/*/manifest.json` |
+| **Line-Rate OpenFlow `DROP` Mitigation (`priority=65535`)** | Implemented, Unit-Tested & Live-Verified (`24/24` v1+v2 attack runs) | `mitigation/flow_rules.py`, `tests/test_detector_live.py`, `artifacts/iot_adaptive*/manifest.json` |
 | **EWMA/Slope Adaptive Congestion Polling (Track 2)** | Implemented, Unit-Tested & Evaluated (`57` runs) | `adaptive_monitoring/{logic.py,ryu_app.py,run_matrix.py}`, `adaptive_monitoring/results/` |
-| **4-Signal IoT Urgency Fusion + ML Defense (Track 3)** | Implemented, Unit-Tested & Evaluated (`16` runs) | `controller/ddos_detector.py`, `tests/test_detector_live.py`, `scripts/run_iot_adaptive_eval.py`, `artifacts/iot_adaptive/` |
+| **4-Signal IoT Urgency Fusion + ML Defense (Track 3)** | Implemented & Evaluated Across 3 Separate Suites (`48` total runs) | `controller/ddos_detector.py`, `scripts/run_iot_adaptive_eval.py`, `artifacts/iot_adaptive/`, `artifacts/iot_adaptive_v2/` |
+| **Detection-Only & Post-Guard Classification Audit** | Implemented & Verified (`32/32` v2 + detection-only runs) | `scripts/evaluate_iot_classification.py`, `artifacts/iot_adaptive_detection_only/`, `artifacts/track3_final_comparison_report.md` |
 | **Automated Attack Target IP Guard (`validate_testbed_target`)** | Implemented & Smoke-Tested | `traffic_gen/attack_traffic.py:28-37` |
-| **Implemented but Untested Automated Suites** | Implemented, No Automated Unit Tests | `scripts/train_and_evaluate_mininet.py`, `scripts/run_iot_adaptive_eval.py`, `scripts/plot_iot_adaptive.py`, `adaptive_monitoring/plot_results.py`, `scripts/package_evaluations.py` |
+| **Implemented Without Dedicated Unit Tests** | Implemented Scripts & Plotters Only | `scripts/train_and_evaluate_mininet.py`, `scripts/run_iot_adaptive_eval.py`, `scripts/evaluate_iot_classification.py`, `scripts/plot_iot_adaptive.py`, `adaptive_monitoring/plot_results.py`, `scripts/package_evaluations.py` |
 | **Documented / Planned Only (Not Implemented)** | Stub / Comment Only | `dashboard/__init__.py` (`# Stub`), Track 2 alternate-path rerouting (`s1->s4->s5->s6`), continuous ML probability weighting in urgency fusion |
 
 ---
