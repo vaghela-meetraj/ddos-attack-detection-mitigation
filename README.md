@@ -18,7 +18,7 @@ A production-grade Software-Defined Networking (SDN) framework developed using O
 - **Inference Engine**:
   - OpenFlow 1.3 `PortStats` and `FlowStats` asynchronous collector polling switch counters.
   - 18 runtime features extracted matching standard Kaggle and Mininet network schemas.
-  - Champion LightGBM classifier (87.78% F1-score, 0.56 ms inference latency) detecting volumetric UDP floods, TCP SYN floods, and ICMP floods.
+  - Champion LightGBM classifier (99.14% full-dataset F1 / 95.94% unseen-attack F1, 0.1524 ms single-sample inference latency) detecting TCP SYN floods, volumetric UDP floods, ICMP floods, and low-rate attacks.
 - **Automated Mitigation**:
   - Proactive line-rate mitigation installing hardware OpenFlow `priority=65535` DROP rules (`nw_src=<attacker_ip>, actions=drop`) directly onto switch `s1`.
   - Whitelist protection ensuring legitimate IoT sensors and edge servers are never blacklisted.
@@ -38,8 +38,8 @@ A production-grade Software-Defined Networking (SDN) framework developed using O
   - Polling interval adaptation clamped strictly between 0.25s and 2.0s:
     $$T_{k+1} = \max(0.25, \min(2.0, 2.0 \cdot (1.0 - S_k)))$$
 - **Empirical Validation**:
-  - **43.6% reduction** in control-plane OpenFlow messages during stable baseline traffic (from 330 down to 186 messages).
-  - **32.7% reduction** in control-plane messages during burst traffic (from 330 down to 222 messages) while keeping detection latency within 3.07s.
+  - **45.6% reduction** in control-plane OpenFlow messages during stable baseline traffic (from 342.0 down to 186.0 messages).
+  - **31.6% reduction** in control-plane messages during burst traffic (342.0 down to 234.0 messages, 3.07s detection latency) and **35.1% reduction** during ramp traffic (342.0 down to 222.0 messages, 2.36s detection latency).
   - **Synchronized Clock Reference**: Controller and traffic clocks synchronize post-warmup, measuring latency directly against the 100ms kernel link sampler with zero boot offset.
   - Dynamic polling interval adaptation: contracts interval down to ~1.01s to track congestion surges while relaxing to 1.73s during uncongested network periods.
 
@@ -215,7 +215,7 @@ Outputs generated in `adaptive_monitoring/plots/`:
 
 ## Machine Learning Pipeline (Model Training & Evaluation)
 
-All training scripts adhere to project rules: Python 3.9 compatible, fixed random seed (42), scenario-split cross-validation (no random row leakage), and strict sklearn `Pipeline` usage (scalers fitted only on train splits).
+All training scripts adhere to project rules: Python 3.9 compatible, fixed random seed (42), and scenario-separated train/validation/unseen-test splits (no random row leakage).
 
 ### Train Standalone Models:
 ```bash

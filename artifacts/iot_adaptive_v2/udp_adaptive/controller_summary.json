@@ -1,0 +1,36 @@
+{
+  "run_id": "udp_adaptive",
+  "strategy": "adaptive",
+  "poll_count": 23,
+  "avg_poll_interval_sec": 1.8006,
+  "stats_requests": 46,
+  "stats_replies": 45,
+  "total_messages": 91,
+  "cpu_seconds": 2.3639,
+  "total_attacks_detected": 1,
+  "total_flows_inspected": 19155,
+  "predictions_logged": 226,
+  "skipped_counts": {
+    "non_ip": 71,
+    "protected_ip": 247,
+    "already_blocked": 18510,
+    "volumetric_guard": 101
+  },
+  "blocked_ips": [
+    "10.0.0.12"
+  ],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 17.023,
+      "epoch_ts": 1796462239.299637,
+      "src_ip": "10.0.0.12",
+      "dst_ip": "10.0.0.100",
+      "protocol": "UDP",
+      "confidence": 0.9988,
+      "pktcount": 5,
+      "pktrate": 0,
+      "tot_kbps": 0.18,
+      "mitigation_latency_ms": 0.2115
+    }
+  ]
+}

@@ -130,8 +130,9 @@ mid_sem/
 Evaluations/
 adaptive_monitoring/plots2/
 adaptive_monitoring/results/
-artifacts/iot_adaptive/*/controller_samples.csv
-artifacts/iot_adaptive/*/manifest.json
+artifacts/iot_adaptive*/*/controller_samples.csv
+artifacts/iot_adaptive*/*/flow_predictions.csv
+artifacts/iot_adaptive*/*/manifest.json
 
 # Internal AI assistant configs and execution logs
 AGENTS.md

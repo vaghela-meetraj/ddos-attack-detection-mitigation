@@ -1,0 +1,36 @@
+{
+  "run_id": "udp_threshold",
+  "strategy": "threshold",
+  "poll_count": 53,
+  "avg_poll_interval_sec": 0.7264,
+  "stats_requests": 106,
+  "stats_replies": 105,
+  "total_messages": 211,
+  "cpu_seconds": 27.21922,
+  "total_attacks_detected": 101126,
+  "total_flows_inspected": 104729,
+  "disable_mitigation": true,
+  "predictions_logged": 101605,
+  "skipped_counts": {
+    "non_ip": 412,
+    "protected_ip": 533,
+    "already_blocked": 0,
+    "volumetric_guard": 2179
+  },
+  "blocked_ips": [],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 16.14,
+      "epoch_ts": 1796463529.0526304,
+      "src_ip": "10.0.0.12",
+      "dst_ip": "10.0.0.100",
+      "protocol": "UDP",
+      "confidence": 0.9988,
+      "pktcount": 6,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.0,
+      "mitigated": false
+    }
+  ]
+}

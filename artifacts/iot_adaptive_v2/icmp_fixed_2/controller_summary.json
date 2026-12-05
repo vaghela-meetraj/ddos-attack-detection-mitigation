@@ -1,0 +1,36 @@
+{
+  "run_id": "icmp_fixed_2",
+  "strategy": "fixed_2",
+  "poll_count": 21,
+  "avg_poll_interval_sec": 2.0,
+  "stats_requests": 42,
+  "stats_replies": 41,
+  "total_messages": 83,
+  "cpu_seconds": 0.42398,
+  "total_attacks_detected": 1,
+  "total_flows_inspected": 554,
+  "predictions_logged": 202,
+  "skipped_counts": {
+    "non_ip": 108,
+    "protected_ip": 223,
+    "already_blocked": 10,
+    "volumetric_guard": 11
+  },
+  "blocked_ips": [
+    "10.0.0.13"
+  ],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 16.121,
+      "epoch_ts": 1796462288.4558694,
+      "src_ip": "10.0.0.13",
+      "dst_ip": "10.0.0.100",
+      "protocol": "ICMP",
+      "confidence": 0.7094,
+      "pktcount": 835,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.5501
+    }
+  ]
+}

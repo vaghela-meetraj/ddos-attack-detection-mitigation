@@ -1,0 +1,36 @@
+{
+  "run_id": "icmp_adaptive",
+  "strategy": "adaptive",
+  "poll_count": 32,
+  "avg_poll_interval_sec": 1.2448,
+  "stats_requests": 64,
+  "stats_replies": 63,
+  "total_messages": 127,
+  "cpu_seconds": 0.61712,
+  "total_attacks_detected": 23,
+  "total_flows_inspected": 770,
+  "disable_mitigation": true,
+  "predictions_logged": 319,
+  "skipped_counts": {
+    "non_ip": 108,
+    "protected_ip": 331,
+    "already_blocked": 0,
+    "volumetric_guard": 12
+  },
+  "blocked_ips": [],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 16.701,
+      "epoch_ts": 1796463779.5288963,
+      "src_ip": "10.0.0.13",
+      "dst_ip": "10.0.0.100",
+      "protocol": "ICMP",
+      "confidence": 0.9937,
+      "pktcount": 1347,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.0,
+      "mitigated": false
+    }
+  ]
+}

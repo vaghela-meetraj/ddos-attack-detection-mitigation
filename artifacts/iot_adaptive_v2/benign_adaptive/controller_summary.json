@@ -1,0 +1,21 @@
+{
+  "run_id": "benign_adaptive",
+  "strategy": "adaptive",
+  "poll_count": 22,
+  "avg_poll_interval_sec": 1.8472,
+  "stats_requests": 44,
+  "stats_replies": 43,
+  "total_messages": 87,
+  "cpu_seconds": 0.37755,
+  "total_attacks_detected": 0,
+  "total_flows_inspected": 491,
+  "predictions_logged": 213,
+  "skipped_counts": {
+    "non_ip": 43,
+    "protected_ip": 224,
+    "already_blocked": 0,
+    "volumetric_guard": 11
+  },
+  "blocked_ips": [],
+  "mitigation_events": []
+}

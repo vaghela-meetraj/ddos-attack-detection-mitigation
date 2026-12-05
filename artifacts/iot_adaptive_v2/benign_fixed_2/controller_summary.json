@@ -1,0 +1,21 @@
+{
+  "run_id": "benign_fixed_2",
+  "strategy": "fixed_2",
+  "poll_count": 20,
+  "avg_poll_interval_sec": 2.0,
+  "stats_requests": 40,
+  "stats_replies": 39,
+  "total_messages": 79,
+  "cpu_seconds": 0.37988,
+  "total_attacks_detected": 0,
+  "total_flows_inspected": 506,
+  "predictions_logged": 191,
+  "skipped_counts": {
+    "non_ip": 108,
+    "protected_ip": 199,
+    "already_blocked": 0,
+    "volumetric_guard": 8
+  },
+  "blocked_ips": [],
+  "mitigation_events": []
+}

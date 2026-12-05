@@ -1,0 +1,49 @@
+{
+  "run_id": "syn_adaptive",
+  "strategy": "adaptive",
+  "poll_count": 24,
+  "avg_poll_interval_sec": 1.7627,
+  "stats_requests": 48,
+  "stats_replies": 47,
+  "total_messages": 95,
+  "cpu_seconds": 3.19255,
+  "total_attacks_detected": 2,
+  "total_flows_inspected": 41729,
+  "predictions_logged": 221,
+  "skipped_counts": {
+    "non_ip": 110,
+    "protected_ip": 20804,
+    "already_blocked": 20567,
+    "volumetric_guard": 27
+  },
+  "blocked_ips": [
+    "10.0.0.11",
+    "10.0.0.5"
+  ],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 17.045,
+      "epoch_ts": 1796462039.0520477,
+      "src_ip": "10.0.0.11",
+      "dst_ip": "10.0.0.100",
+      "protocol": "TCP",
+      "confidence": 0.9988,
+      "pktcount": 5,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.2502
+    },
+    {
+      "elapsed_sec": 25.18,
+      "epoch_ts": 1796462047.188293,
+      "src_ip": "10.0.0.5",
+      "dst_ip": "10.0.0.100",
+      "protocol": "ICMP",
+      "confidence": 0.5246,
+      "pktcount": 24,
+      "pktrate": 1,
+      "tot_kbps": 1313.84,
+      "mitigation_latency_ms": 0.1717
+    }
+  ]
+}

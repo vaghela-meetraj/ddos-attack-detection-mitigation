@@ -1,0 +1,75 @@
+{
+  "run_id": "syn_adaptive",
+  "strategy": "adaptive",
+  "poll_count": 33,
+  "avg_poll_interval_sec": 1.2017,
+  "stats_requests": 66,
+  "stats_replies": 65,
+  "total_messages": 131,
+  "cpu_seconds": 15.08479,
+  "total_attacks_detected": 44108,
+  "total_flows_inspected": 90534,
+  "disable_mitigation": true,
+  "predictions_logged": 44409,
+  "skipped_counts": {
+    "non_ip": 94,
+    "protected_ip": 45199,
+    "already_blocked": 0,
+    "volumetric_guard": 832
+  },
+  "blocked_ips": [],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 13.001,
+      "epoch_ts": 1796463375.5058959,
+      "src_ip": "10.0.0.5",
+      "dst_ip": "10.0.0.100",
+      "protocol": "ICMP",
+      "confidence": 0.5525,
+      "pktcount": 12,
+      "pktrate": 0,
+      "tot_kbps": 650.64,
+      "mitigation_latency_ms": 0.0,
+      "mitigated": false
+    },
+    {
+      "elapsed_sec": 16.059,
+      "epoch_ts": 1796463378.5626698,
+      "src_ip": "10.0.0.11",
+      "dst_ip": "10.0.0.100",
+      "protocol": "TCP",
+      "confidence": 0.9988,
+      "pktcount": 5,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.0,
+      "mitigated": false
+    },
+    {
+      "elapsed_sec": 17.753,
+      "epoch_ts": 1796463380.2577853,
+      "src_ip": "10.0.0.2",
+      "dst_ip": "10.0.0.100",
+      "protocol": "ICMP",
+      "confidence": 0.8843,
+      "pktcount": 17,
+      "pktrate": 1,
+      "tot_kbps": 0.63,
+      "mitigation_latency_ms": 0.0,
+      "mitigated": false
+    },
+    {
+      "elapsed_sec": 17.753,
+      "epoch_ts": 1796463380.2577853,
+      "src_ip": "10.0.0.3",
+      "dst_ip": "10.0.0.100",
+      "protocol": "ICMP",
+      "confidence": 0.8843,
+      "pktcount": 17,
+      "pktrate": 1,
+      "tot_kbps": 0.63,
+      "mitigation_latency_ms": 0.0,
+      "mitigated": false
+    }
+  ]
+}

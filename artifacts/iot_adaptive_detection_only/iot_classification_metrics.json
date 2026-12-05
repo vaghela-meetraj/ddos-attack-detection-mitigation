@@ -1,0 +1,276 @@
+{
+  "results_dir": "artifacts/iot_adaptive_detection_only",
+  "threshold": 0.5,
+  "obs_matches_controller_summary": true,
+  "obs_summary_mismatches": [],
+  "strategies": [
+    {
+      "strategy": "fixed_2",
+      "runs": 4,
+      "unique_flows_evaluated": 3905,
+      "benign_unique_flows": 50,
+      "raw_predictions": 37336,
+      "tp": 3855,
+      "fp": 0,
+      "tn": 50,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.0714
+      ],
+      "per_observation": {
+        "tp": 34739,
+        "fp": 1821,
+        "tn": 776,
+        "fn": 0,
+        "accuracy": 0.9512,
+        "precision": 0.9502,
+        "recall": 1.0,
+        "f1_score": 0.9745,
+        "fpr": 0.7012,
+        "obs_total": 37336,
+        "fp_post_window_attacker": 1821,
+        "fp_true_benign_host": 0
+      },
+      "skipped_counts": {
+        "non_ip": 404,
+        "protected_ip": 10876,
+        "already_blocked": 0,
+        "volumetric_guard": 2041
+      },
+      "per_scenario_skips": {
+        "benign": {
+          "non_ip": 79,
+          "protected_ip": 208,
+          "already_blocked": 0,
+          "volumetric_guard": 14
+        },
+        "icmp": {
+          "non_ip": 106,
+          "protected_ip": 214,
+          "already_blocked": 0,
+          "volumetric_guard": 11
+        },
+        "syn": {
+          "non_ip": 120,
+          "protected_ip": 10234,
+          "already_blocked": 0,
+          "volumetric_guard": 979
+        },
+        "udp": {
+          "non_ip": 99,
+          "protected_ip": 220,
+          "already_blocked": 0,
+          "volumetric_guard": 1037
+        }
+      },
+      "total_skipped": 13321
+    },
+    {
+      "strategy": "fixed_1",
+      "runs": 4,
+      "unique_flows_evaluated": 4749,
+      "benign_unique_flows": 50,
+      "raw_predictions": 94676,
+      "tp": 4699,
+      "fp": 0,
+      "tn": 50,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.0714
+      ],
+      "per_observation": {
+        "tp": 84712,
+        "fp": 8397,
+        "tn": 1564,
+        "fn": 3,
+        "accuracy": 0.9113,
+        "precision": 0.9098,
+        "recall": 1.0,
+        "f1_score": 0.9528,
+        "fpr": 0.843,
+        "obs_total": 94676,
+        "fp_post_window_attacker": 8397,
+        "fp_true_benign_host": 0
+      },
+      "skipped_counts": {
+        "non_ip": 664,
+        "protected_ip": 38718,
+        "already_blocked": 0,
+        "volumetric_guard": 1053
+      },
+      "per_scenario_skips": {
+        "benign": {
+          "non_ip": 103,
+          "protected_ip": 408,
+          "already_blocked": 0,
+          "volumetric_guard": 17
+        },
+        "icmp": {
+          "non_ip": 122,
+          "protected_ip": 436,
+          "already_blocked": 0,
+          "volumetric_guard": 18
+        },
+        "syn": {
+          "non_ip": 268,
+          "protected_ip": 37441,
+          "already_blocked": 0,
+          "volumetric_guard": 891
+        },
+        "udp": {
+          "non_ip": 171,
+          "protected_ip": 433,
+          "already_blocked": 0,
+          "volumetric_guard": 127
+        }
+      },
+      "total_skipped": 40435
+    },
+    {
+      "strategy": "threshold",
+      "runs": 4,
+      "unique_flows_evaluated": 5555,
+      "benign_unique_flows": 48,
+      "raw_predictions": 188243,
+      "tp": 5507,
+      "fp": 3,
+      "tn": 45,
+      "fn": 0,
+      "accuracy": 0.9995,
+      "precision": 0.9995,
+      "recall": 1.0,
+      "f1_score": 0.9997,
+      "fpr": 0.0625,
+      "fpr_ci95": [
+        0.0215,
+        0.1684
+      ],
+      "per_observation": {
+        "tp": 170662,
+        "fp": 16020,
+        "tn": 1561,
+        "fn": 0,
+        "accuracy": 0.9149,
+        "precision": 0.9142,
+        "recall": 1.0,
+        "f1_score": 0.9552,
+        "fpr": 0.9112,
+        "obs_total": 188243,
+        "fp_post_window_attacker": 16011,
+        "fp_true_benign_host": 9
+      },
+      "skipped_counts": {
+        "non_ip": 940,
+        "protected_ip": 88942,
+        "already_blocked": 0,
+        "volumetric_guard": 4027
+      },
+      "per_scenario_skips": {
+        "benign": {
+          "non_ip": 79,
+          "protected_ip": 200,
+          "already_blocked": 0,
+          "volumetric_guard": 11
+        },
+        "icmp": {
+          "non_ip": 245,
+          "protected_ip": 537,
+          "already_blocked": 0,
+          "volumetric_guard": 17
+        },
+        "syn": {
+          "non_ip": 204,
+          "protected_ip": 87672,
+          "already_blocked": 0,
+          "volumetric_guard": 1820
+        },
+        "udp": {
+          "non_ip": 412,
+          "protected_ip": 533,
+          "already_blocked": 0,
+          "volumetric_guard": 2179
+        }
+      },
+      "total_skipped": 93909
+    },
+    {
+      "strategy": "adaptive",
+      "runs": 4,
+      "unique_flows_evaluated": 5632,
+      "benign_unique_flows": 50,
+      "raw_predictions": 105466,
+      "tp": 5582,
+      "fp": 5,
+      "tn": 45,
+      "fn": 0,
+      "accuracy": 0.9991,
+      "precision": 0.9991,
+      "recall": 1.0,
+      "f1_score": 0.9996,
+      "fpr": 0.1,
+      "fpr_ci95": [
+        0.0435,
+        0.2136
+      ],
+      "per_observation": {
+        "tp": 93994,
+        "fp": 9894,
+        "tn": 1578,
+        "fn": 0,
+        "accuracy": 0.9062,
+        "precision": 0.9048,
+        "recall": 1.0,
+        "f1_score": 0.95,
+        "fpr": 0.8624,
+        "obs_total": 105466,
+        "fp_post_window_attacker": 9884,
+        "fp_true_benign_host": 10
+      },
+      "skipped_counts": {
+        "non_ip": 380,
+        "protected_ip": 46074,
+        "already_blocked": 0,
+        "volumetric_guard": 2386
+      },
+      "per_scenario_skips": {
+        "benign": {
+          "non_ip": 43,
+          "protected_ip": 222,
+          "already_blocked": 0,
+          "volumetric_guard": 5
+        },
+        "icmp": {
+          "non_ip": 108,
+          "protected_ip": 331,
+          "already_blocked": 0,
+          "volumetric_guard": 12
+        },
+        "syn": {
+          "non_ip": 94,
+          "protected_ip": 45199,
+          "already_blocked": 0,
+          "volumetric_guard": 832
+        },
+        "udp": {
+          "non_ip": 135,
+          "protected_ip": 322,
+          "already_blocked": 0,
+          "volumetric_guard": 1537
+        }
+      },
+      "total_skipped": 48840
+    }
+  ]
+}

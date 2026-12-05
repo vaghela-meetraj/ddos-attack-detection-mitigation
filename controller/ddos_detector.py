@@ -192,6 +192,32 @@ def choose_iot_poll_interval(
     )
     return next_iv, new_ewma, score, 0
 
+def compute_ground_truth_label(
+    attack_scenario: str,
+    src_ip: str,
+    elapsed_sec: float,
+    attacker_ip: Optional[str],
+    attack_start_sec: float = 15.0,
+    attack_end_sec: float = 35.0,
+) -> int:
+    """Label flow observation 1 iff from scenario attacker IP inside attack window."""
+    if str(attack_scenario).lower() == "benign" or not attacker_ip:
+        return 0
+    if src_ip != attacker_ip:
+        return 0
+    if attack_start_sec <= elapsed_sec <= attack_end_sec:
+        return 1
+    return 0
+
+
+def _extract_flow_ports(flow: Any) -> Tuple[int, int]:
+    """Extract (src_port, dst_port) from an OpenFlow FlowStats match."""
+    sig = flow_signature_5tuple(getattr(flow, "match", {}))
+    if sig is None:
+        return 0, 0
+    return int(sig[2]), int(sig[3])
+
+
 # Ryu event decorators / dispatcher stubs (fallback when Ryu is not in runtime)
 try:
     from ryu.controller import ofp_event
@@ -257,6 +283,12 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
         # Statistics & Detection history
         self.total_attacks_detected: int = 0
         self.total_flows_inspected: int = 0
+        self.skipped_counts: Dict[str, int] = {
+            "non_ip": 0,
+            "protected_ip": 0,
+            "already_blocked": 0,
+            "volumetric_guard": 0,
+        }
         self.last_alert_time: Dict[str, float] = {}
         self.mitigation_events: List[Dict[str, Any]] = []
 
@@ -289,6 +321,14 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
         self._iot_intervals: List[float] = []
         self._iot_csv_path: Optional[str] = None
         self._iot_summary_path: Optional[str] = None
+        self._iot_flow_pred_csv_path: Optional[str] = None
+        self._iot_log_flows: bool = False
+        self._iot_disable_mitigation: bool = False
+        self._iot_predictions_logged: int = 0
+        self._iot_attack_scenario: str = "benign"
+        self._iot_attacker_ip: Optional[str] = None
+        self._iot_attack_start_sec: float = 15.0
+        self._iot_attack_end_sec: float = 35.0
         self._last_adm_mtime: Optional[float] = None
         self._cached_adm_cfg: Optional[Dict[str, Any]] = None
         self._iot_ready = True
@@ -344,8 +384,16 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
         self._iot_poll_count = 0
         self._iot_intervals = []
         self.mitigation_events = []
+        self.last_alert_time = {}
         self.total_attacks_detected = 0
         self.total_flows_inspected = 0
+        self.skipped_counts = {
+            "non_ip": 0,
+            "protected_ip": 0,
+            "already_blocked": 0,
+            "volumetric_guard": 0,
+        }
+        self._iot_predictions_logged = 0
         self.stats_requests_sent = 0
         self.stats_replies_received = 0
         self.engine.prev_flow_stats.clear()
@@ -358,16 +406,30 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
                 remove_drop_rule(dp, blocked_ip)
         clear_all_blocks()
 
-        run_dir = os.path.join(self.adm_results_root, self._iot_run_id)
+        results_root = str(cfg.get("results_root") or self.adm_results_root)
+        if not os.path.isabs(results_root):
+            results_root = os.path.abspath(os.path.join(ROOT, results_root))
+        run_dir = os.path.join(results_root, self._iot_run_id)
         os.makedirs(run_dir, exist_ok=True)
         try:
-            os.chmod(self.adm_results_root, 0o777)
+            os.chmod(results_root, 0o777)
             os.chmod(run_dir, 0o777)
         except OSError:
             pass
 
+        self._iot_log_flows = bool(cfg.get("log_flow_predictions", False))
+        self._iot_disable_mitigation = bool(cfg.get("disable_mitigation", False))
+        self._iot_attack_scenario = str(cfg.get("attack_type", "benign"))
+        att_ip = cfg.get("attacker_ip")
+        self._iot_attacker_ip = str(att_ip) if att_ip else None
+        self._iot_attack_start_sec = float(cfg.get("attack_start_sec", 15.0))
+        self._iot_attack_end_sec = float(cfg.get("attack_end_sec", 35.0))
+
         self._iot_csv_path = os.path.join(run_dir, "controller_samples.csv")
         self._iot_summary_path = os.path.join(run_dir, "controller_summary.json")
+        self._iot_flow_pred_csv_path = (
+            os.path.join(run_dir, "flow_predictions.csv") if self._iot_log_flows else None
+        )
         with open(self._iot_csv_path, "w", newline="", encoding="utf-8") as fh:
             csv.writer(fh).writerow([
                 "timestamp_utc",
@@ -391,6 +453,25 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
             os.chmod(self._iot_csv_path, 0o666)
         except OSError:
             pass
+        if self._iot_flow_pred_csv_path:
+            with open(self._iot_flow_pred_csv_path, "w", newline="", encoding="utf-8") as pfh:
+                csv.writer(pfh).writerow([
+                    "strategy",
+                    "attack_scenario",
+                    "elapsed_sec",
+                    "src_ip",
+                    "dst_ip",
+                    "protocol",
+                    "src_port",
+                    "dst_port",
+                    "ground_truth",
+                    "prediction_probability",
+                    "predicted_class",
+                ])
+            try:
+                os.chmod(self._iot_flow_pred_csv_path, 0o666)
+            except OSError:
+                pass
         logger.info(
             "Managed IoT run started: %s (strategy=%s, poll=%.2fs)",
             self._iot_run_id,
@@ -452,27 +533,39 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
                 vector.append(0.0)
         return vector
 
-    def inspect_and_mitigate_flows(self, dpid: int, rows: List[Dict[str, Any]], dp: Any) -> None:
+    def inspect_and_mitigate_flows(
+        self,
+        dpid: int,
+        rows: List[Dict[str, Any]],
+        dp: Any,
+        flow_ports: Optional[List[Tuple[int, int]]] = None,
+    ) -> None:
         """Run ML inference on each switch flow entry and trigger mitigation if attack."""
         if not self.model or not rows:
             return
 
         now = time.time()
-        for row in rows:
+        pred_log_rows: List[List[Any]] = []
+        poll_elapsed = round(max(0.0, time.monotonic() - self._iot_run_start_mono), 3)
+
+        for idx, row in enumerate(rows):
             self.total_flows_inspected += 1
             src_ip = str(row.get("src_ip", "")).strip()
             dst_ip = str(row.get("dst_ip", "")).strip()
 
             # Skip non-IP or empty flows
             if not src_ip or not dst_ip or src_ip == "None" or dst_ip == "None":
+                self.skipped_counts["non_ip"] += 1
                 continue
 
             # Never block protected core infrastructure (e.g. gateway/server 10.0.0.100)
             if src_ip in PROTECTED_IPS:
+                self.skipped_counts["protected_ip"] += 1
                 continue
 
             # Don't re-alert if recently blocked
             if is_ip_blocked(src_ip):
+                self.skipped_counts["already_blocked"] += 1
                 continue
 
             # Safe extraction of traffic volume counters
@@ -495,6 +588,7 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
             # Normal network discovery (e.g. Mininet 'pingall') generates 1 or 2 ICMP echo packets.
             # Single-packet or low-rate exchanges cannot physically cause a denial of service.
             if pktcount < 5 and pktrate < 15 and tot_kbps < 20.0:
+                self.skipped_counts["volumetric_guard"] += 1
                 continue
 
             # Build feature vector
@@ -511,49 +605,113 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
                 is_attack = (pred == 1)
                 prob_attack = 1.0 if is_attack else 0.0
 
+            proto = str(row.get("Protocol", "UNKNOWN"))
+            if self._iot_log_flows and self._iot_flow_pred_csv_path:
+                src_port, dst_port = (
+                    flow_ports[idx]
+                    if flow_ports is not None and idx < len(flow_ports)
+                    else (0, 0)
+                )
+                gt_label = compute_ground_truth_label(
+                    attack_scenario=self._iot_attack_scenario,
+                    src_ip=src_ip,
+                    elapsed_sec=poll_elapsed,
+                    attacker_ip=self._iot_attacker_ip,
+                    attack_start_sec=self._iot_attack_start_sec,
+                    attack_end_sec=self._iot_attack_end_sec,
+                )
+                pred_log_rows.append([
+                    self.monitor_strategy,
+                    self._iot_attack_scenario,
+                    poll_elapsed,
+                    src_ip,
+                    dst_ip,
+                    proto,
+                    src_port,
+                    dst_port,
+                    gt_label,
+                    round(prob_attack, 6),
+                    1 if is_attack else 0,
+                ])
+
             if is_attack:
                 detect_perf = time.perf_counter()
                 self.total_attacks_detected += 1
-                proto = row.get("Protocol", "UNKNOWN")
 
-                logger.warning(
-                    "\n[ALERT] DDoS attack detected by ML model\n"
-                    "  Attacker IP : %s\n"
-                    "  Victim IP   : %s\n"
-                    "  Protocol    : %s\n"
-                    "  Packet Rate : %d pkts/s (Total: %d pkts)\n"
-                    "  Bandwidth   : %.2f kbps\n"
-                    "  Confidence  : %.2f%%\n"
-                    "  Mitigation  : Installing OpenFlow DROP rule on Switch %s\n",
-                    src_ip, dst_ip, proto, pktrate, pktcount, tot_kbps, prob_attack * 100.0, dpid
-                )
-
-                # Execute line-rate mitigation
-                success = install_drop_rule(
-                    datapath=dp,
-                    src_ip=src_ip,
-                    priority=65535,
-                    idle_timeout=60,
-                    hard_timeout=120
-                )
-                mitigation_latency_ms = round((time.perf_counter() - detect_perf) * 1000.0, 4)
-                if success:
-                    logger.info(
-                        "[MITIGATION] IP %s blocked at line rate on Switch %s (rule_install=%.3f ms)",
-                        src_ip, dpid, mitigation_latency_ms
+                if self._iot_disable_mitigation:
+                    if src_ip not in self.last_alert_time:
+                        self.last_alert_time[src_ip] = now
+                        logger.warning(
+                            "\n[ALERT][DETECTION-ONLY] DDoS attack detected by ML model (DROP disabled)\n"
+                            "  Attacker IP : %s\n"
+                            "  Victim IP   : %s\n"
+                            "  Protocol    : %s\n"
+                            "  Packet Rate : %d pkts/s (Total: %d pkts)\n"
+                            "  Bandwidth   : %.2f kbps\n"
+                            "  Confidence  : %.2f%%\n",
+                            src_ip, dst_ip, proto, pktrate, pktcount, tot_kbps, prob_attack * 100.0
+                        )
+                        self.mitigation_events.append({
+                            "elapsed_sec": round(time.monotonic() - self._iot_run_start_mono, 3),
+                            "epoch_ts": now,
+                            "src_ip": src_ip,
+                            "dst_ip": dst_ip,
+                            "protocol": proto,
+                            "confidence": round(prob_attack, 4),
+                            "pktcount": pktcount,
+                            "pktrate": pktrate,
+                            "tot_kbps": tot_kbps,
+                            "mitigation_latency_ms": 0.0,
+                            "mitigated": False,
+                        })
+                else:
+                    logger.warning(
+                        "\n[ALERT] DDoS attack detected by ML model\n"
+                        "  Attacker IP : %s\n"
+                        "  Victim IP   : %s\n"
+                        "  Protocol    : %s\n"
+                        "  Packet Rate : %d pkts/s (Total: %d pkts)\n"
+                        "  Bandwidth   : %.2f kbps\n"
+                        "  Confidence  : %.2f%%\n"
+                        "  Mitigation  : Installing OpenFlow DROP rule on Switch %s\n",
+                        src_ip, dst_ip, proto, pktrate, pktcount, tot_kbps, prob_attack * 100.0, dpid
                     )
-                    self.mitigation_events.append({
-                        "elapsed_sec": round(time.monotonic() - self._iot_run_start_mono, 3),
-                        "epoch_ts": now,
-                        "src_ip": src_ip,
-                        "dst_ip": dst_ip,
-                        "protocol": str(proto),
-                        "confidence": round(prob_attack, 4),
-                        "pktcount": pktcount,
-                        "pktrate": pktrate,
-                        "tot_kbps": tot_kbps,
-                        "mitigation_latency_ms": mitigation_latency_ms,
-                    })
+
+                    # Execute line-rate mitigation
+                    success = install_drop_rule(
+                        datapath=dp,
+                        src_ip=src_ip,
+                        priority=65535,
+                        idle_timeout=60,
+                        hard_timeout=120
+                    )
+                    mitigation_latency_ms = round((time.perf_counter() - detect_perf) * 1000.0, 4)
+                    if success:
+                        logger.info(
+                            "[MITIGATION] IP %s blocked at line rate on Switch %s (rule_install=%.3f ms)",
+                            src_ip, dpid, mitigation_latency_ms
+                        )
+                        self.mitigation_events.append({
+                            "elapsed_sec": round(time.monotonic() - self._iot_run_start_mono, 3),
+                            "epoch_ts": now,
+                            "src_ip": src_ip,
+                            "dst_ip": dst_ip,
+                            "protocol": proto,
+                            "confidence": round(prob_attack, 4),
+                            "pktcount": pktcount,
+                            "pktrate": pktrate,
+                            "tot_kbps": tot_kbps,
+                            "mitigation_latency_ms": mitigation_latency_ms,
+                            "mitigated": True,
+                        })
+
+        if pred_log_rows and self._iot_flow_pred_csv_path:
+            try:
+                with open(self._iot_flow_pred_csv_path, "a", newline="", encoding="utf-8") as pfh:
+                    csv.writer(pfh).writerows(pred_log_rows)
+                self._iot_predictions_logged += len(pred_log_rows)
+            except OSError as exc:
+                logger.error("Failed appending flow_predictions.csv: %s", exc)
 
     @set_ev_cls(ofp_event.EventOFPFlowStatsReply, MAIN_DISPATCHER) if RYU_PRESENT else (lambda f: f)
     def flow_stats_reply_handler(self, ev: Any) -> None:
@@ -598,7 +756,8 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
         # Run live detection & mitigation on the extracted active flow rows
         attacks_before = self.total_attacks_detected
         if rows:
-            self.inspect_and_mitigate_flows(dpid=dpid, rows=rows, dp=dp)
+            flow_ports = [_extract_flow_ports(f) for f in flows]
+            self.inspect_and_mitigate_flows(dpid=dpid, rows=rows, dp=dp, flow_ports=flow_ports)
         attacks_in_poll = self.total_attacks_detected - attacks_before
 
         # Adapt polling interval using OpenFlow switch stress + ML attack feedback
@@ -672,6 +831,9 @@ class LiveDDoSDetectorApp(StatsCollectorApp):
                         "cpu_seconds": round(cpu_sec, 5),
                         "total_attacks_detected": self.total_attacks_detected,
                         "total_flows_inspected": self.total_flows_inspected,
+                        "disable_mitigation": self._iot_disable_mitigation,
+                        "predictions_logged": self._iot_predictions_logged,
+                        "skipped_counts": dict(self.skipped_counts),
                         "blocked_ips": sorted(list(get_active_blocks().keys())),
                         "mitigation_events": self.mitigation_events,
                     }

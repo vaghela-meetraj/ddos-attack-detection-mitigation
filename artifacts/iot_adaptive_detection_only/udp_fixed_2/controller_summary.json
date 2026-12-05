@@ -1,0 +1,36 @@
+{
+  "run_id": "udp_fixed_2",
+  "strategy": "fixed_2",
+  "poll_count": 20,
+  "avg_poll_interval_sec": 2.0,
+  "stats_requests": 40,
+  "stats_replies": 39,
+  "total_messages": 79,
+  "cpu_seconds": 8.74104,
+  "total_attacks_detected": 27466,
+  "total_flows_inspected": 29017,
+  "disable_mitigation": true,
+  "predictions_logged": 27661,
+  "skipped_counts": {
+    "non_ip": 99,
+    "protected_ip": 220,
+    "already_blocked": 0,
+    "volumetric_guard": 1037
+  },
+  "blocked_ips": [],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 16.256,
+      "epoch_ts": 1796463429.0733104,
+      "src_ip": "10.0.0.12",
+      "dst_ip": "10.0.0.100",
+      "protocol": "UDP",
+      "confidence": 0.9988,
+      "pktcount": 7,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.0,
+      "mitigated": false
+    }
+  ]
+}

@@ -185,6 +185,7 @@ def run_cell(
     attack_start: int,
     attack_end: int,
     results_root: str,
+    disable_mitigation: bool = False,
 ) -> Dict[str, Any]:
     from mininet.link import TCLink
     from mininet.net import Mininet
@@ -200,7 +201,7 @@ def run_cell(
         pass
 
     clean_system()
-    for stale_name in ("controller_summary.json", "controller_samples.csv"):
+    for stale_name in ("controller_summary.json", "controller_samples.csv", "flow_predictions.csv"):
         stale_path = os.path.join(out_dir, stale_name)
         if os.path.isfile(stale_path):
             try:
@@ -302,6 +303,11 @@ def run_cell(
                 )
             )
 
+        attacker_host_name: Optional[str] = None
+        attacker_ip: Optional[str] = None
+        if attack_type != "benign":
+            attacker_host_name, attacker_ip = ATTACKER_FOR_TYPE[attack_type]
+
         # Synchronize run clock with Ryu controller
         base_start = time.monotonic()
         start_wall = datetime.now(timezone.utc).isoformat()
@@ -309,16 +315,19 @@ def run_cell(
             "run_id": run_id,
             "strategy": strategy,
             "attack_type": attack_type,
+            "attacker_ip": attacker_ip,
+            "attack_start_sec": float(attack_start),
+            "attack_end_sec": float(attack_end),
+            "results_root": results_root,
+            "log_flow_predictions": True,
+            "disable_mitigation": disable_mitigation,
             "status": "running",
             "start_mono": base_start,
             "start_wall": start_wall,
         })
 
         attack_onset_sec: Optional[float] = None
-        attacker_host_name = None
-        attacker_ip = None
-        if attack_type != "benign":
-            attacker_host_name, attacker_ip = ATTACKER_FOR_TYPE[attack_type]
+        if attacker_host_name is not None:
             while time.monotonic() - base_start < attack_start:
                 time.sleep(0.1)
             attack_onset_sec = round(time.monotonic() - base_start, 3)
@@ -397,6 +406,9 @@ def run_cell(
             "true_positives": len(tp_events),
             "false_positives": len(fp_events),
             "false_positive_ips": [e.get("src_ip") for e in fp_events],
+            "disable_mitigation": disable_mitigation,
+            "predictions_logged": ctrl_summary.get("predictions_logged", 0),
+            "skipped_counts": ctrl_summary.get("skipped_counts", {}),
             "attacker_blocked": bool(attacker_ip and attacker_ip in ovs_blocked_ips),
             "ovs_blocked_ips": ovs_blocked_ips,
             "ovs_dropped_packets": dropped_pkts,
@@ -446,7 +458,10 @@ def write_summary_markdown(manifests: List[Dict[str, Any]], results_root: str) -
         lat = "%.3f" % m["detection_latency_sec"] if m["detection_latency_sec"] is not None else "N/A"
         inst = "%.3f" % m["mitigation_rule_install_ms"] if m["mitigation_rule_install_ms"] is not None else "N/A"
         att_loss = "%.1f%%" % m["attack_ping_loss_pct"] if m["attack_ping_loss_pct"] is not None else "N/A"
-        blk = "YES" if m["attacker_blocked"] else ("N/A" if m["attack_type"] == "benign" else "NO")
+        if m.get("disable_mitigation"):
+            blk = "DISABLED"
+        else:
+            blk = "YES" if m["attacker_blocked"] else ("N/A" if m["attack_type"] == "benign" else "NO")
         lines.append(
             f"| `{m['run_id']}` | `{m['strategy']}` | `{m['attack_type']}` | {m['total_messages']} | {m['avg_poll_interval_sec']:.2f} | {lat} | {inst} | {blk} | {att_loss} | {m['ovs_dropped_packets']:,} | {m['sensor_ping_avg_rtt_ms']:.2f} | {m['sensor_ping_loss_pct']:.1f}% | {m['sensor_iperf_kbps']:.1f} | {m['false_positives']} | {m['cpu_seconds']:.4f} |"
         )
@@ -463,6 +478,16 @@ def main() -> int:
     parser.add_argument("--duration", type=int, default=40)
     parser.add_argument("--attack-start", type=int, default=15)
     parser.add_argument("--attack-end", type=int, default=35)
+    parser.add_argument(
+        "--results-dir",
+        default="artifacts/iot_adaptive_v2",
+        help="Separate results directory (default keeps artifacts/iot_adaptive untouched)",
+    )
+    parser.add_argument(
+        "--disable-mitigation",
+        action="store_true",
+        help="Detection-only mode: evaluate LightGBM on all eligible flows without installing DROP rules",
+    )
     args = parser.parse_args()
 
     if os.geteuid() != 0:
@@ -471,7 +496,10 @@ def main() -> int:
 
     strategies = [s.strip() for s in args.strategies.split(",") if s.strip()]
     attacks = [a.strip() for a in args.attacks.split(",") if a.strip()]
-    results_root = load_results_root()
+    target_dir = args.results_dir
+    if args.disable_mitigation and target_dir == "artifacts/iot_adaptive_v2":
+        target_dir = "artifacts/iot_adaptive_detection_only"
+    results_root = target_dir if os.path.isabs(target_dir) else os.path.abspath(os.path.join(ROOT, target_dir))
     os.makedirs(results_root, exist_ok=True)
 
     manifests: List[Dict[str, Any]] = []
@@ -485,6 +513,7 @@ def main() -> int:
                 attack_start=args.attack_start,
                 attack_end=args.attack_end,
                 results_root=results_root,
+                disable_mitigation=args.disable_mitigation,
             )
             manifests.append(m)
 

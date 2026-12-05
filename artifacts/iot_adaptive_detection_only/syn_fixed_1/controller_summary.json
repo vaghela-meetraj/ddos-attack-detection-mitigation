@@ -1,0 +1,36 @@
+{
+  "run_id": "syn_fixed_1",
+  "strategy": "fixed_1",
+  "poll_count": 40,
+  "avg_poll_interval_sec": 1.0,
+  "stats_requests": 80,
+  "stats_replies": 79,
+  "total_messages": 159,
+  "cpu_seconds": 12.2725,
+  "total_attacks_detected": 36204,
+  "total_flows_inspected": 75191,
+  "disable_mitigation": true,
+  "predictions_logged": 36591,
+  "skipped_counts": {
+    "non_ip": 268,
+    "protected_ip": 37441,
+    "already_blocked": 0,
+    "volumetric_guard": 891
+  },
+  "blocked_ips": [],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 16.112,
+      "epoch_ts": 1796463279.0419912,
+      "src_ip": "10.0.0.11",
+      "dst_ip": "10.0.0.100",
+      "protocol": "TCP",
+      "confidence": 0.9988,
+      "pktcount": 6,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.0,
+      "mitigated": false
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "run_id": "benign_threshold",
+  "strategy": "threshold",
+  "poll_count": 21,
+  "avg_poll_interval_sec": 2.0,
+  "stats_requests": 42,
+  "stats_replies": 41,
+  "total_messages": 83,
+  "cpu_seconds": 0.39895,
+  "total_attacks_detected": 0,
+  "total_flows_inspected": 533,
+  "predictions_logged": 201,
+  "skipped_counts": {
+    "non_ip": 109,
+    "protected_ip": 212,
+    "already_blocked": 0,
+    "volumetric_guard": 11
+  },
+  "blocked_ips": [],
+  "mitigation_events": []
+}

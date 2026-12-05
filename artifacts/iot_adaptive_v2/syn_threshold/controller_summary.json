@@ -1,0 +1,36 @@
+{
+  "run_id": "syn_threshold",
+  "strategy": "threshold",
+  "poll_count": 23,
+  "avg_poll_interval_sec": 1.8043,
+  "stats_requests": 46,
+  "stats_replies": 45,
+  "total_messages": 91,
+  "cpu_seconds": 2.2358,
+  "total_attacks_detected": 1,
+  "total_flows_inspected": 25119,
+  "predictions_logged": 228,
+  "skipped_counts": {
+    "non_ip": 168,
+    "protected_ip": 12475,
+    "already_blocked": 12238,
+    "volumetric_guard": 10
+  },
+  "blocked_ips": [
+    "10.0.0.11"
+  ],
+  "mitigation_events": [
+    {
+      "elapsed_sec": 16.192,
+      "epoch_ts": 1796461988.206109,
+      "src_ip": "10.0.0.11",
+      "dst_ip": "10.0.0.100",
+      "protocol": "TCP",
+      "confidence": 0.9988,
+      "pktcount": 8,
+      "pktrate": 0,
+      "tot_kbps": 0.0,
+      "mitigation_latency_ms": 0.1598
+    }
+  ]
+}
