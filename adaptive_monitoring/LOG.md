@@ -45,3 +45,11 @@
   - `stable_adaptive`: 186 messages, 43.6% message reduction vs Fixed 1.0s (186 vs 330).
 - Confirmed timeline alignment in Figure 4 (`adaptation_timeline.png`): controller tracks link saturation with zero boot lag, contracting interval to 1.01s during the burst and relaxing to 1.68s post-congestion.
 - Updated `results_summary.md`, academic plots, and test suite. All 69 unit tests passing cleanly.
+
+## Stage 5 - extended patterns (`random_mix`), multi-threshold evaluation & interactive dashboard
+- Added `random_mix` traffic schedule in `adaptive_monitoring/logic.py` (`ALL_PATTERNS = ("stable", "burst", "ramp", "random_mix")`), interleaving calm fixed segments, moderate/high bursts, and multi-stage ramps with deterministic seeding (`seed=42`).
+- Added dual-threshold congestion episode evaluation (`60%` / 6 Mbps and `80%` / 8 Mbps) via `scheduled_episodes()` and `evaluate_threshold_metrics()` in `logic.py` and `threshold_eval` logging in `run_experiment.py`.
+- Updated `ryu_app.py` (`RULES` cross-host reachability and dynamic `congestion_threshold`), `run_matrix.py` (`--all-patterns`, `--patterns`, `--strategies`, `--congestion-threshold`, `--seed`, auto Python interpreter discovery), and `plot_results.py` (per-pattern timelines and `--threshold`).
+- Verified 60s `random_mix` evaluation at 80% threshold: `adaptive` achieves `100%` episode recall (`4/4` episodes, 0 false alerts, `498` total messages vs. `678` for `fixed_1`), while `fixed_2` misses 2/4 episodes (`50%` recall) and `threshold` misses 1/4 (`75%` recall).
+- Implemented the interactive 6-switch IoT web dashboard (`dashboard/server.py`, `dashboard/ryu_demo_app.py`, `dashboard/topology_6sw_iot.py`, `dashboard/static/`) supporting both Simulation mode (`--simulate`) and Live Mininet + Ryu mode (`--live`), plus unit tests in `tests/test_adaptive_patterns_and_thresholds.py` and `tests/test_dashboard.py`.
+

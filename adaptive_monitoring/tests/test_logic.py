@@ -2,14 +2,19 @@
 import pytest
 
 from adaptive_monitoring.logic import (
+    ALL_PATTERNS,
     adaptive_interval,
     aggregate_iperf_logs,
     compute_sampler_throughput_mbps,
     detection_latency,
     detection_state,
+    evaluate_threshold_metrics,
     fixed_interval,
     overhead_snapshot,
     parse_iperf_udp_log,
+    pattern_rate_at,
+    pattern_streams,
+    scheduled_episodes,
     scheduled_onset,
     threshold_interval,
 )
@@ -91,3 +96,31 @@ def test_parse_and_aggregate_iperf_udp_logs(tmp_path):
     csv_file = tmp_path / "sampler_100ms.csv"
     csv_file.write_text("elapsed_sec,tx_bytes,utilization_100ms\n0.1,1000000,0.3\n10.1,6000000,0.4\n")
     assert compute_sampler_throughput_mbps(str(csv_file)) == pytest.approx(4.0)
+
+
+def test_extended_patterns_6_vs_8_mbps_episodes():
+    assert ALL_PATTERNS == ("stable", "burst", "ramp", "random_mix")
+    streams_a = pattern_streams("random_mix", duration_sec=30.0, capacity_mbps=10.0, seed=42)
+    streams_b = pattern_streams("random_mix", duration_sec=30.0, capacity_mbps=10.0, seed=99)
+    assert streams_a != streams_b
+    assert any("mix_ramp" in s["role"] for s in streams_a)
+    assert any("mix_burst" in s["role"] for s in streams_a)
+    assert any("mix_fix" in s["role"] for s in streams_a)
+
+    eps_6m = scheduled_episodes("random_mix", duration_sec=60.0, capacity_mbps=10.0, threshold=0.60, seed=42)
+    eps_8m = scheduled_episodes("random_mix", duration_sec=60.0, capacity_mbps=10.0, threshold=0.80, seed=42)
+    assert len(eps_6m) >= len(eps_8m) >= 3
+
+    # evaluate_threshold_metrics separates 60% vs 80% on synthetic sampler & controller samples
+    sampler_rows = [
+        {"elapsed_sec": round(t * 0.5, 2), "utilization_100ms": 0.70 if 6.0 <= t * 0.5 < 12.0 else (0.90 if 18.0 <= t * 0.5 < 24.0 else 0.50)}
+        for t in range(58)
+    ]
+    ctrl_rows = [
+        {"elapsed_sec": float(t), "utilization": 0.70 if 6 <= t < 12 else (0.90 if 18 <= t < 24 else 0.50)}
+        for t in range(29)
+    ]
+    m60 = evaluate_threshold_metrics(ctrl_rows, sampler_rows, threshold=0.60)
+    m80 = evaluate_threshold_metrics(ctrl_rows, sampler_rows, threshold=0.80)
+    assert (m60["episodes_total"], m60["episodes_detected"]) == (2, 2)
+    assert (m80["episodes_total"], m80["episodes_detected"]) == (1, 1)

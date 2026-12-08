@@ -1,9 +1,12 @@
-- [ ] T1 project skeleton + requirements + config
-- [ ] T2 feature_utils + schema
-- [ ] T3 data generator + validation + report
-- [ ] T4 preprocessing + scenario splits
-- [ ] T5 train scripts (12 algorithms)
-- [ ] T6 evaluation: holdout, imbalanced, noise, latency
-- [ ] T7 compare_models + best model export
-- [ ] T8 inference module + tests
-- [ ] T9 README + Ubuntu setup script
+- [x] T1 project skeleton + requirements + config
+- [x] T2 feature_utils + schema + OpenFlow 18-feature parity (`stats_collector.py`)
+- [x] T3 data generator + validation + Mininet 13-scenario dataset (`186,899` rows)
+- [x] T4 preprocessing + scenario-separated splits (`scripts/preprocess_mininet.py`)
+- [x] T5 train scripts (12 algorithms on Kaggle + Mininet LightGBM/RF retraining)
+- [x] T6 evaluation: holdout, unseen-attack, robustness, latency, and live Mininet skew audit
+- [x] T7 compare_models + best model export (`artifacts/models/best_model_mininet.joblib`)
+- [x] T8 inference & mitigation modules + unit tests (`controller/ddos_detector.py`, `mitigation/flow_rules.py`)
+- [x] T9 README + Ubuntu setup & preflight scripts (`scripts/setup_ubuntu.sh`, `scripts/preflight.sh`)
+- [x] T10 Track 2 Adaptive Monitoring framework + `random_mix` & 60%/80% threshold evaluation (`adaptive_monitoring/`)
+- [x] T11 Track 3 Integrated IoT Adaptive Defense + detection-only/mitigation comparison (`artifacts/track3_final_comparison_report.md`)
+- [x] T12 Interactive 6-Switch IoT Web Dashboard (`dashboard/` simulation & live Mininet+Ryu modes)

@@ -1,8 +1,10 @@
 # ML-Based DDoS Detection, Mitigation & Adaptive Monitoring for SDN-Enabled IoT Networks
 
-A production-grade Software-Defined Networking (SDN) framework developed using OpenFlow 1.3, Ryu, Mininet, and Scikit-Learn. The system addresses two core challenges in modern IoT network security and control-plane scalability:
+A production-grade Software-Defined Networking (SDN) framework developed using OpenFlow 1.3, Ryu, Mininet, LightGBM, and Scikit-Learn. The system addresses real-time IoT DDoS security, control-plane scalability, and live operator visualization across three integrated tracks and an interactive web dashboard:
 1. **Track 1: Real-Time ML-Based DDoS Detection & Line-Rate Mitigation** on an IoT edge network.
 2. **Track 2: Adaptive SDN Monitoring Framework** that dynamically optimizes control-plane polling frequency to balance statistics overhead against congestion detection latency on multi-path topologies.
+3. **Track 3: Integrated IoT Adaptive ML Defense** uniting Track 2 adaptive polling (4-signal urgency fusion) with Track 1 LightGBM detection and automated OpenFlow `DROP` mitigation.
+4. **Interactive 6-Switch IoT Web Dashboard** (`dashboard/`) supporting both standalone **Simulation Mode** (any OS, no root required) and **Live Mininet + Ryu Mode** (Ubuntu VM).
 
 ---
 
@@ -38,10 +40,25 @@ A production-grade Software-Defined Networking (SDN) framework developed using O
   - Polling interval adaptation clamped strictly between 0.25s and 2.0s:
     $$T_{k+1} = \max(0.25, \min(2.0, 2.0 \cdot (1.0 - S_k)))$$
 - **Empirical Validation**:
-  - **45.6% reduction** in control-plane OpenFlow messages during stable baseline traffic (from 342.0 down to 186.0 messages).
+  - **45.6% reduction** in control-plane OpenFlow messages during stable baseline traffic (from 342.0 down to 186.0 messages, $N=3$ repeats, 30 s runs).
   - **31.6% reduction** in control-plane messages during burst traffic (342.0 down to 234.0 messages, 3.07s detection latency) and **35.1% reduction** during ramp traffic (342.0 down to 222.0 messages, 2.36s detection latency).
-  - **Synchronized Clock Reference**: Controller and traffic clocks synchronize post-warmup, measuring latency directly against the 100ms kernel link sampler with zero boot offset.
+  - **Extended Patterns & Multi-Threshold Evaluation**: Supports `random_mix` (reproducibly combining calm fixed, burst, and ramp phases) alongside `stable`, `burst`, and `ramp`, plus episode-level recall and latency evaluation at both **60% (`6 Mbps`)** and **80% (`8 Mbps`)** congestion thresholds (`evaluate_threshold_metrics`). In 60s `random_mix` evaluation, `adaptive` achieves **100% episode recall (4/4)** with 0 false alerts at 498 messages (26.5% below `fixed_1`'s 678 messages), whereas `fixed_2` misses 2/4 episodes (50% recall) and `threshold` misses 1/4 (75% recall).
+  - **Synchronized Clock Reference**: Controller and traffic clocks synchronize post-warmup via `/tmp/adm_config.json`, measuring latency directly against the 100ms kernel link sampler with zero boot offset.
   - Dynamic polling interval adaptation: contracts interval down to ~1.01s to track congestion surges while relaxing to 1.73s during uncongested network periods.
+
+### Track 3: Integrated IoT Adaptive ML Defense (`controller/ddos_detector.py`)
+- **4-Signal Urgency Fusion**: Combines `port_util` (max link kbps), windowed `packetins`, active `flows`, and binary ML `attack_boost` with `adaptive_monitoring/logic.py` interval policies (`fixed_2`, `fixed_1`, `threshold`, `adaptive`).
+- **Empirical Evaluation (`artifacts/track3_final_comparison_report.md`)**:
+  - **100% attacker blocking** (`12/12` attack runs in both v1 and mitigation-enabled v2) in `0.079–1.068 ms` OpenFlow `DROP` rule install time, preserving `99.4–99.5 kbps` legitimate sensor throughput (`0.0%` loss in 15/16 v2 runs).
+  - **43.4%–45.3% overhead reduction** under active mitigation (`v2` vs. `fixed_1`).
+  - **Detection-Only Classification Audit (`--disable-mitigation`)**: Achieves **1.0000 unique-flow recall** across all 4 strategies (`0.9996` F1 for `adaptive` across 5,632 unique flows vs. `1.0000` for `fixed_1`/`fixed_2`).
+
+### Interactive 6-Switch IoT Web Dashboard (`dashboard/`)
+- **Hybrid 6-Switch IoT Topology (`dashboard/topology_6sw_iot.py`)**: Combines the 6-switch dual-path core (`s1 -> s2 -> s3 -> s6` primary bottleneck, `s1 -> s4 -> s5 -> s6` alternate) with 9 hosts (`h_sensor1`, `h_sensor2`, `h_camera1`, `h_att1`–`h_att3` on `s1`; `h3`, `h4`, `h_server` at `10.0.0.100` on `s6`).
+- **Dual Execution Modes (`dashboard/server.py`)**:
+  - **Simulation Mode (`--simulate`)**: Runs anywhere (macOS/Windows/Linux, non-root) using exact `adaptive_monitoring/logic.py` formulas and Python stdlib HTTP server.
+  - **Live Mininet + Ryu Mode (`--live`)**: Integrates with `dashboard/ryu_demo_app.py` (OpenFlow 1.3 + 18-feature LightGBM) via `/tmp/sdn_dashboard_cmd.json` and `/tmp/sdn_dashboard_state.json`.
+- **Operator Controls**: Live strategy switching (`adaptive`, `threshold`, `fixed_0.5`, `fixed_1`, `fixed_2`), per-host TCP/UDP/ICMP flood injection, automatic/manual `ACTIVE` → `INACTIVE` OpenFlow `DROP` flagging (with protected gateway `10.0.0.100`), and live controller event log.
 
 ---
 
@@ -50,32 +67,37 @@ A production-grade Software-Defined Networking (SDN) framework developed using O
 ```text
 ddos-attack-detection-mitigation/
 ├── adaptive_monitoring/            # Track 2: Adaptive Monitoring Framework
-│   ├── logic.py                    # Pure mathematical adaptation engine (EWMA, Urgency)
+│   ├── logic.py                    # Pure adaptation policies, random_mix, 60%/80% episode evaluators
 │   ├── topology.py                 # 6-Switch two-path Mininet topology
 │   ├── ryu_app.py                  # OpenFlow 1.3 adaptive polling application
-│   ├── run_experiment.py           # Single-cell experiment runner with kernel sampler
-│   ├── run_matrix.py               # Automated 9-cell experimental matrix executor
-│   ├── plot_results.py             # Academic plotting engine and summary generator
+│   ├── run_experiment.py           # Single-cell experiment runner with 100ms kernel sampler
+│   ├── run_matrix.py               # Automated matrix executor (--full, --repeats, --sweep, --all-patterns)
+│   ├── plot_results.py             # Publication figure & summary generator (--threshold, timelines)
 │   ├── plots/                      # Generated publication figures (.png) and summary (.md)
-│   ├── results/                    # Empirical raw CSV samples and manifest JSONs
-│   └── tests/                      # Unit tests for adaptation logic
-├── controller/                     # Track 1: Ryu Controller Applications
-│   ├── ddos_detector.py            # Live ML DDoS detector and mitigation app
+│   └── tests/                      # Unit tests for adaptation & multi-threshold logic
+├── controller/                     # Track 1 & Track 3: Ryu Controller Applications
+│   ├── ddos_detector.py            # Live ML DDoS detector, DROP mitigator & Track 3 urgency fusion
 │   └── ryu_apps/
-│       └── stats_collector.py      # OpenFlow 1.3 flow feature extraction engine
+│       └── stats_collector.py      # OpenFlow 1.3 18-feature extraction engine
+├── dashboard/                      # Interactive 6-Switch IoT Web Console
+│   ├── server.py                   # Stdlib HTTP server & Simulation / Live coordinator
+│   ├── ryu_demo_app.py             # Live OpenFlow 1.3 + LightGBM dashboard controller app
+│   ├── topology_6sw_iot.py         # 6-switch, 9-host dual-path IoT demo topology
+│   └── static/                     # Interactive SVG topology & live control frontend
 ├── topology/                       # Track 1: IoT Edge Mininet Topology
 │   └── topo_iot.py                 # 1-switch, 10-host testbed with custom IoT CLI
 ├── mitigation/
-│   └── flow_rules.py               # Line-rate OpenFlow drop rule installer & whitelist
-├── ml/                             # Machine Learning Pipelines
-│   ├── models/                     # Model training scripts (LightGBM, RF, SVM, etc.)
+│   └── flow_rules.py               # Line-rate OpenFlow drop rule installer & PROTECTED_IPS whitelist
+├── ml/                             # Offline ML Training & Legacy Inference
+│   ├── models/                     # Standalone Kaggle benchmark training scripts
 │   ├── preprocessing/              # Feature scaling and preprocessing pipelines
-│   └── inference/                  # DDoSDetector inference engine
-├── artifacts/                      # Serialized models (.joblib), metadata, and ROC plots
+│   └── inference/                  # Legacy DDoSDetector inference module
+├── scripts/                        # Mininet preprocessing/training, Track 3 evals, & plotters
+├── artifacts/                      # Serialized models (.joblib), Mininet & Track 3 reports/plots
 ├── traffic_gen/                    # Attack and benign traffic generation scripts
-├── configs/                        # Configuration YAML and Kaggle feature schemas
+├── configs/                        # Configuration YAML and OpenFlow/Kaggle feature schemas
 ├── docs/                           # Technical documentation and specifications
-└── tests/                          # Full project test suite (69 passing unit tests)
+└── tests/                          # Project unit test suite (89 test functions total)
 ```
 
 ---
@@ -185,31 +207,83 @@ PYTHONPATH=. ryu-manager adaptive_monitoring/ryu_app.py --ofp-tcp-listen-port 66
 ### Terminal 2: Execute Experimental Matrix
 You can run individual test cells or execute the complete automated 9-cell matrix:
 
-#### Run a Single Test Cell (30 seconds):
+#### Run a Single Test Cell (30–60 seconds):
 ```bash
 # Syntax: sudo python3 adaptive_monitoring/run_experiment.py --run-id <ID> --strategy <STRATEGY> --pattern <PATTERN> --duration 30
-# Strategies: fixed_1, threshold, adaptive
-# Patterns: stable, burst, ramp
+# Strategies: fixed_0.5, fixed_1, fixed_2, threshold, adaptive
+# Patterns: stable, burst, ramp, random_mix
 
 sudo python3 adaptive_monitoring/run_experiment.py --run-id burst_adaptive --strategy adaptive --pattern burst --duration 30
+sudo python3 adaptive_monitoring/run_experiment.py --run-id random_mix_adaptive --strategy adaptive --pattern random_mix --duration 60 --congestion-threshold 0.80 --seed 42
 ```
 
-#### Run Full Automated 9-Cell Matrix (~4.5 minutes):
+#### Run Automated Matrix (`--full`, `--repeats 3`, `--sweep`, `--all-patterns`):
 ```bash
-sudo python3 adaptive_monitoring/run_matrix.py --force --duration 30
+# 45 baseline runs (5 strategies x 3 core patterns x 3 repeats) + 12 parameter sweeps
+sudo python3 adaptive_monitoring/run_matrix.py --full --repeats 3 --sweep --force --duration 30
+
+# Or run all 4 patterns (including random_mix) for 60s
+sudo python3 adaptive_monitoring/run_matrix.py --full --all-patterns --duration 60 --force
 ```
-*The matrix runner safely cleans up OVS bridges and veth interfaces between runs, enforces a 2.0-second inter-cell stabilization cooldown, and saves metrics to `adaptive_monitoring/results/`.*
+*The matrix runner safely cleans up OVS bridges and veth interfaces between runs, enforces a 2.0-second inter-cell stabilization cooldown, auto-discovers Mininet/matplotlib Python interpreters, and saves metrics to `adaptive_monitoring/results/`.*
 
 ### Generate Publication Figures & Evaluation Markdown:
 ```bash
-python3 adaptive_monitoring/plot_results.py
+python3 adaptive_monitoring/plot_results.py [--threshold 0.80]
 ```
 Outputs generated in `adaptive_monitoring/plots/`:
 - **`tradeoff_pareto.png`**: Pareto frontier plotting control-plane messages against detection latency.
 - **`overhead_comparison.png`**: Multi-pattern bar chart with exact message overhead counts above each bar.
-- **`latency_comparison.png`**: Detection latency comparison in seconds during burst traffic.
-- **`adaptation_timeline.png`**: Dual-axis real-time graph showing 100ms link utilization vs. dynamic polling interval.
+- **`latency_comparison.png`**: Detection latency comparison in seconds across congested patterns.
+- **`throughput_comparison.png`** & **`delay_comparison.png`**: Achieved iPerf3 throughput and Ping RTT comparisons.
+- **`adaptation_timeline.png`** (plus `random_mix_timeline.png` & `timelines/timeline_<pattern>.png` when `random_mix` runs are present): Dual-axis real-time graph showing 100ms link utilization vs. dynamic polling interval.
 - **`results_summary.md`**: Academic performance metrics table.
+
+---
+
+## Running Track 3: Integrated IoT Adaptive Defense
+
+Evaluate the 4-signal urgency fusion controller (`controller/ddos_detector.py`) on `IoTTopology` across `syn`, `udp`, `icmp`, and `benign` scenarios:
+
+### Terminal 1: Start Live ML Detector Controller
+```bash
+cd ~/ddos-attack-detection-mitigation
+source ~/venv-ryu/bin/activate
+PYTHONPATH=. ryu-manager controller/ddos_detector.py --ofp-tcp-listen-port 6653
+```
+
+### Terminal 2: Run 16-Cell Evaluation & Per-Flow Classification Audit
+```bash
+# Mitigation-enabled evaluation (DROP active)
+sudo python3 scripts/run_iot_adaptive_eval.py --strategies fixed_2,fixed_1,threshold,adaptive --results-dir artifacts/iot_adaptive_v2 --force
+
+# Detection-only evaluation (DROP disabled, full per-flow audit)
+sudo python3 scripts/run_iot_adaptive_eval.py --disable-mitigation --strategies fixed_2,fixed_1,threshold,adaptive --results-dir artifacts/iot_adaptive_detection_only --force
+
+# Compute unique-flow & per-observation ML metrics and plots
+python3 scripts/evaluate_iot_classification.py
+python3 scripts/plot_iot_adaptive.py
+```
+See [artifacts/track3_final_comparison_report.md](artifacts/track3_final_comparison_report.md) for the full detection-only vs. mitigation-enabled comparison.
+
+---
+
+## Running the Interactive Web Dashboard (`dashboard/`)
+
+### Option A: Simulation Mode (Any OS, No Root / Mininet Required)
+```bash
+python3 dashboard/server.py --simulate --port 8080
+```
+Open `http://127.0.0.1:8080` in your browser to visualize the 6-switch dual-path IoT topology, switch polling strategies live, launch simulated TCP/UDP/ICMP floods per host, and inspect `ACTIVE` → `INACTIVE` flagging.
+
+### Option B: Live Mininet + Ryu Mode (Ubuntu VM)
+```bash
+# Terminal 1: Start Dashboard Ryu OpenFlow 1.3 + LightGBM App
+PYTHONPATH=. ryu-manager dashboard/ryu_demo_app.py --ofp-tcp-listen-port 6653
+
+# Terminal 2: Start Live Mininet Topology & Web Console
+sudo python3 dashboard/server.py --live --port 8080
+```
 
 ---
 
@@ -217,36 +291,37 @@ Outputs generated in `adaptive_monitoring/plots/`:
 
 All training scripts adhere to project rules: Python 3.9 compatible, fixed random seed (42), and scenario-separated train/validation/unseen-test splits (no random row leakage).
 
-### Train Standalone Models:
+### Canonical Mininet IoT Training (Phase 1.5b):
 ```bash
-# Train LightGBM classifier
+# Preprocess 13 scenario-separated Mininet runs (186,899 rows)
+python3 scripts/preprocess_mininet.py
+
+# Train & evaluate LightGBM and Random Forest on Mininet splits
+python3 scripts/train_and_evaluate_mininet.py
+```
+Writes trained `.joblib` models, evaluation metrics JSON, confusion matrices, ROC curves, and feature importance plots to `artifacts/mininet/` and updates the champion model at `artifacts/models/best_model_mininet.joblib`.
+
+### Legacy Kaggle Benchmark Training:
+```bash
 python -m ml.models.train_lightgbm
-
-# Train Random Forest classifier
 python -m ml.models.train_random_forest
-
-# Train Decision Tree
 python -m ml.models.train_decision_tree
 ```
-Each training script writes:
-- Trained pipeline model (`.joblib`)
-- Metrics summary JSON
-- Confusion matrix plot (`.png`)
-- ROC curve plot (`.png`)
-- Feature importance ranking plot (`.png`)
-to `artifacts/mininet/`.
 
 ---
 
 ## Running Unit Tests
 
-The test suite validates data schemas, feature extraction calculations, OpenFlow flow rule installation, and mathematical adaptation logic:
+The test suite validates data schemas, OpenFlow 18-feature parity, flow rule installation, mathematical adaptation logic, `random_mix`/multi-threshold evaluation, and the interactive dashboard:
 
 ```bash
-# Run all unit tests
+# Run full suite in the Python 3.9 Ryu/ML virtualenv
 pytest tests adaptive_monitoring/tests
+
+# Or run stdlib-only unittest modules without ML/pytest dependencies
+python3 -m unittest tests.test_stats_collector tests.test_topo_iot tests.test_traffic_cleanup tests.test_adaptive_patterns_and_thresholds tests.test_dashboard
 ```
-Expected output: **69 passed in ~1.5s**.
+Total test suite contains **89 `test_*` functions** across `tests/` and `adaptive_monitoring/tests/` (60 stdlib `unittest` cases in the 5 stdlib modules above).
 
 ---
 

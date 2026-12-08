@@ -583,8 +583,8 @@ Verified directly from raw `adaptive_monitoring/results/*/manifest.json` and mat
 3. **No Continuous Confidence in Urgency Fusion:** `attack_boost` is binary (`{0.0, 1.0}`); `port_util` scans `tot_kbps` *before* skipping blocked-IP rows (`controller/ddos_detector.py:113-125`), and `packetins` (`line 145`) is not divided by `elapsed_sec` (not true velocity).
 4. **Slowloris FPR & Imbalanced ICMP Test Runs:** Mininet LightGBM has `7.54%` FPR on `run_11_lowrate_slowloris`, and `run_08_icmp_flood` / `run_09_icmp_smurf` contain only `24` attack rows each.
 5. **Pre-ML Volumetric Guard & Aggregate Counter:** `controller/ddos_detector.py:590` bypasses ML inference when `pktcount < 5 and pktrate < 15 and tot_kbps < 20.0`, and logs `volumetric_guard` only as an aggregate counter without per-skipped-row ground truth.
-6. **Unimplemented Planned Features:** Track 2 alternate-path rerouting (`s1->s4->s5->s6`) and `dashboard/` (`# Stub`) remain unimplemented.
-7. **Local macOS Test Environment Note:** On macOS (`Python 3.14`), stdlib-only discovery cannot run test modules importing `pytest` or `joblib` (`test_detector.py`, `test_features.py`, `test_logic.py`, `test_detector_live.py`); only stdlib modules (`test_stats_collector.py`, `test_topo_iot.py`, `test_traffic_cleanup.py`) run cleanly in the macOS sandbox (`52` test methods passed; `test_detector_live.py` was previously executed at `16/16` passing on Ubuntu VM before adding `test_detection_only_mode_evaluates_all_flows_without_blocking`, after which it passed `py_compile`).
+6. **Unimplemented Planned Features:** Track 2 alternate-path rerouting (`s1->s4->s5->s6`) remains unimplemented. *(Note: `dashboard/` was implemented on `2026-12-08`; see Section 13 Addendum below.)*
+7. **Local macOS Test Environment Note:** On macOS (`Python 3.14`), stdlib-only discovery cannot run test modules importing `pytest` or `joblib` (`test_detector.py`, `test_features.py`, `test_logic.py`, `test_detector_live.py`); only stdlib modules (`test_stats_collector.py`, `test_topo_iot.py`, `test_traffic_cleanup.py`, `test_adaptive_patterns_and_thresholds.py`, `test_dashboard.py`) run cleanly (`60` test methods passed; `89` total `test_*` functions across all test files).
 
 ---
 
@@ -639,4 +639,23 @@ Verified directly from raw `adaptive_monitoring/results/*/manifest.json` and mat
   - 16 v1 experiment directories (`{syn,udp,icmp,benign}_{fixed_5,fixed_1,threshold,adaptive}`) + `iot_adaptive_summary.md` + 4 PNG figures in `artifacts/iot_adaptive/plots/`
   - 16 v2 mitigation-enabled runs and 16 detection-only runs (`{syn,udp,icmp,benign}_{fixed_2,fixed_1,threshold,adaptive}`), plus `iot_adaptive_summary.md`, `iot_classification_metrics.{json,md}`, and `artifacts/track3_final_comparison_report.md`
 - **Unit Test Files:**
-  - `adaptive_monitoring/tests/test_logic.py`, `tests/test_detector_live.py`, `tests/test_detector.py`, `tests/test_features.py`, `tests/test_stats_collector.py`, `tests/test_topo_iot.py`, `tests/test_traffic_cleanup.py`
+  - `adaptive_monitoring/tests/test_logic.py`, `tests/test_adaptive_patterns_and_thresholds.py`, `tests/test_dashboard.py`, `tests/test_detector_live.py`, `tests/test_detector.py`, `tests/test_features.py`, `tests/test_stats_collector.py`, `tests/test_topo_iot.py`, `tests/test_traffic_cleanup.py`
+
+---
+
+## 13. Update Addendum (`2026-12-08`)
+
+Following the `d0fd9d0` baseline audit above, two major capabilities were implemented and verified:
+
+1. **Interactive 6-Switch IoT Web Dashboard (`dashboard/`):**
+   - `dashboard/topology_6sw_iot.py` (`Demo6SwitchIoTTopo`, `HOST_SPECS`, `build_primary_flow_rules`): combines the 6-switch dual-path core (`s1`–`s6`) with 9 hosts (`h_sensor1`, `h_sensor2`, `h_camera1`, `h_att1`–`h_att3` on `s1`; `h3`, `h4`, `h_server` at `10.0.0.100` on `s6`).
+   - `dashboard/server.py` (`DashboardEngine`, `create_handler`): Python 3.9 stdlib HTTP + JSON API server supporting both **Simulation Mode (`--simulate`)** on any OS and **Live Mininet + Ryu Mode (`--live`)** via `/tmp/sdn_dashboard_cmd.json` and `/tmp/sdn_dashboard_state.json`.
+   - `dashboard/ryu_demo_app.py` (`DashboardMonitorApp`): OpenFlow 1.3 Ryu controller integrating Track 2 `adaptive_monitoring/logic.py` interval adaptation with 18-feature LightGBM DDoS detection, micro-flow aggregation (`EDGE_FLOW_AGG_THRESHOLD = 40`), and line-rate `DROP` flagging (`ACTIVE` → `INACTIVE` with `PROTECTED_IPS` guard).
+   - `dashboard/static/{index.html,app.js,style.css}`: SVG dual-path topology UI, live strategy selector, per-host TCP/UDP/ICMP flood actions, and live controller event log.
+   - Verified by 5 unit/integration test cases in `tests/test_dashboard.py`.
+
+2. **Track 2 Extended `random_mix` Pattern & Dual-Threshold (`60%` / `80%`) Evaluation (`adaptive_monitoring/`):**
+   - `adaptive_monitoring/logic.py`: added `random_mix` (`EXTENDED_PATTERNS`, `ALL_PATTERNS = ("stable", "burst", "ramp", "random_mix")`), `pattern_streams()`, `pattern_rate_at()`, `scheduled_episodes()`, and `evaluate_threshold_metrics()` for multi-episode recall and latency tracking at `CONGESTION_THRESHOLDS = (0.60, 0.80)`.
+   - `adaptive_monitoring/ryu_app.py`: expanded proactive `RULES` for `h1`/`h2` ↔ `h3`/`h4` reachability and added dynamic `congestion_threshold` reading from `/tmp/adm_config.json`.
+   - `adaptive_monitoring/run_experiment.py`, `run_matrix.py`, `plot_results.py`: added `--congestion-threshold`, `--seed`, `--all-patterns`, `--patterns`, `--strategies`, auto-discovery of Mininet/matplotlib Python interpreters, `threshold_eval` in `manifest.json`, and per-pattern timeline plots (`--threshold`).
+   - Verified by `tests/test_adaptive_patterns_and_thresholds.py` (3 tests) and expanded `adaptive_monitoring/tests/test_logic.py` (8 tests). Total repository unit tests: **89 `test_*` functions**.

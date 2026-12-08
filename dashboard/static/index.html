@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adaptive SDN Monitoring &amp; 6-Switch IoT Topology Console</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-title">
+      <h1>Adaptive SDN Monitoring &amp; 6-Switch IoT Defense Console</h1>
+      <p class="subtitle">OpenFlow 1.3 Multi-Path Topology &bull; Live Flow Visualization &bull; LightGBM DDoS Flagging</p>
+    </div>
+    <div class="topbar-actions">
+      <span id="modeBadge" class="badge badge-info">MODE: LOADING</span>
+      <span id="congestionBadge" class="badge badge-ok">STATUS: NORMAL</span>
+      <button id="btnUnblockAll" class="btn btn-outline">Restore All Active</button>
+      <button id="btnReset" class="btn btn-secondary">Reset Session</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Clean 5-Card KPI Strip (Avg RTT removed) -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Monitoring Strategy</span>
+        <strong id="kpiStrategy" class="kpi-value">adaptive</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Current Polling Interval</span>
+        <strong id="kpiInterval" class="kpi-value">2.00 s</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Bottleneck Load (s2-eth2)</span>
+        <strong id="kpiUtil" class="kpi-value">0.0%</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">OpenFlow Messages (Req / Rep)</span>
+        <strong id="kpiMsgs" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Hosts (Active / Flagged Inactive)</span>
+        <strong id="kpiHosts" class="kpi-value">9 / 0</strong>
+      </div>
+    </section>
+
+    <!-- Full-Width Hero Topology Card -->
+    <section class="card topo-hero">
+      <div class="card-header">
+        <div>
+          <h2>6-Switch Multi-Path IoT Topology</h2>
+          <p class="help-text" style="margin:2px 0 0;">Primary Path: <code>s1 &rarr; s2 &rarr; s3 &rarr; s6</code> (10 Mbps / 2 ms) &nbsp;|&nbsp; Alternate Path: <code>s1 &rarr; s4 &rarr; s5 &rarr; s6</code> (Reserved)</p>
+        </div>
+        <div class="legend-inline">
+          <span><i class="dot dot-active"></i> Active Host</span>
+          <span><i class="dot dot-inactive"></i> Inactive (Flagged DROP)</span>
+          <span><i class="dot dot-protected"></i> Protected Gateway</span>
+          <span><i class="dot dot-flow"></i> Normal Data Flow</span>
+          <span><i class="dot dot-attack"></i> Attack Flow</span>
+          <span><i class="dot dot-congested"></i> Bottleneck &ge;80%</span>
+        </div>
+      </div>
+      <div class="topo-wrap">
+        <svg id="topoSvg" viewBox="0 0 1200 540" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+    </section>
+
+    <!-- Compact Monitoring Strategy Control Bar -->
+    <section class="strategy-bar">
+      <div class="card strategy-card">
+        <div class="strategy-row">
+          <div>
+            <h2>Monitoring Strategy</h2>
+            <p class="help-text" style="margin:0;">Switch adaptive or fixed polling live.</p>
+          </div>
+          <div class="strategy-group" id="strategyButtons">
+            <button data-strategy="adaptive" class="btn btn-strategy active">Adaptive</button>
+            <button data-strategy="threshold" class="btn btn-strategy">Threshold</button>
+            <button data-strategy="fixed_0.5" class="btn btn-strategy">Fixed 0.5s</button>
+            <button data-strategy="fixed_1" class="btn btn-strategy">Fixed 1.0s</button>
+            <button data-strategy="fixed_2" class="btn btn-strategy">Fixed 2.0s</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom: Spacious Host Table + Event Log -->
+    <section class="bottom-grid">
+      <div class="card">
+        <div class="card-header">
+          <h2>Host Status &amp; Per-Host Actions (Active First &rarr; Flagged Inactive)</h2>
+          <span class="muted">Click TCP / UDP / ICMP Flood on any active host or Restore Active after flagging</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Host</th>
+                <th>IP Address</th>
+                <th>Switch / Port</th>
+                <th>Role</th>
+                <th>TX Rate</th>
+                <th>Flag Reason</th>
+                <th>Host Actions</th>
+              </tr>
+            </thead>
+            <tbody id="hostTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Live Controller &amp; Detection Event Log</h2>
+          <span id="elapsedLabel" class="muted">Elapsed: 0.0 s</span>
+        </div>
+        <div id="eventLog" class="event-log"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

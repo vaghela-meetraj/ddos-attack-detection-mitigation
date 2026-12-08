@@ -15,7 +15,12 @@ from ryu.ofproto import ofproto_v1_3
 LOG = logging.getLogger(__name__)
 CONFIG_PATH = "/tmp/adm_config.json"
 CAPACITY_BPS = 10000000.0
-RULES = ((1,1,"10.0.0.3",3),(2,1,"10.0.0.3",2),(3,1,"10.0.0.3",2),(6,3,"10.0.0.3",1),(6,1,"10.0.0.1",3),(3,2,"10.0.0.1",1),(2,2,"10.0.0.1",1),(1,3,"10.0.0.1",1),(1,2,"10.0.0.4",3),(2,1,"10.0.0.4",2),(3,1,"10.0.0.4",2),(6,3,"10.0.0.4",2),(6,2,"10.0.0.2",3),(3,2,"10.0.0.2",1),(2,2,"10.0.0.2",1),(1,3,"10.0.0.2",2))
+RULES = (
+    (1, 1, "10.0.0.3", 3), (1, 2, "10.0.0.3", 3), (2, 1, "10.0.0.3", 2), (3, 1, "10.0.0.3", 2), (6, 3, "10.0.0.3", 1),
+    (6, 1, "10.0.0.1", 3), (3, 2, "10.0.0.1", 1), (2, 2, "10.0.0.1", 1), (1, 3, "10.0.0.1", 1),
+    (1, 2, "10.0.0.4", 3), (1, 1, "10.0.0.4", 3), (2, 1, "10.0.0.4", 2), (3, 1, "10.0.0.4", 2), (6, 3, "10.0.0.4", 2),
+    (6, 2, "10.0.0.2", 3), (3, 2, "10.0.0.2", 1), (2, 2, "10.0.0.2", 1), (1, 3, "10.0.0.2", 2),
+)
 
 class AdaptiveMonitor(app_manager.RyuApp):
     """Install primary-path rules and sample the s2-s3 bottleneck."""
@@ -185,8 +190,9 @@ class AdaptiveMonitor(app_manager.RyuApp):
                                 csv.writer(stream).writerow([datetime.now(timezone.utc).isoformat(), round(elapsed,3), self.config.get("strategy"), self.config.get("pattern"), round(self.util,5), interval, st["requests"], st["replies"], round(cpu,5)])
                         except Exception as exc:
                             LOG.error("Cannot write sample to %s: %s", self.csv_path, exc)
-                        if self.util >= 0.80:
-                            LOG.warning("[CONGESTION DETECTED] run=%s t=%.2f util=%.3f (>=80%% bottleneck saturation)", self.run_id, elapsed, self.util)
+                        cong_thr = float(self.config.get("congestion_threshold", 0.80) or 0.80)
+                        if self.util >= cong_thr:
+                            LOG.warning("[CONGESTION DETECTED] run=%s t=%.2f util=%.3f (>=%.0f%% bottleneck saturation)", self.run_id, elapsed, self.util, cong_thr * 100.0)
                         else:
                             LOG.info("SAMPLE run=%s t=%.2f util=%.3f interval=%.2f", self.run_id, elapsed, self.util, interval)
                 else:

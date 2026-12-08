@@ -2,6 +2,7 @@
 """Run a bounded 60-second Mininet monitoring experiment."""
 import argparse
 import csv
+import glob
 import json
 import os
 import signal
@@ -15,10 +16,26 @@ from mininet.link import TCLink
 from mininet.log import setLogLevel, info
 
 try:
-    from adaptive_monitoring.logic import aggregate_iperf_logs, compute_sampler_throughput_mbps
+    from adaptive_monitoring.logic import (
+        ALL_PATTERNS,
+        CONGESTION_THRESHOLD,
+        aggregate_iperf_logs,
+        compute_sampler_throughput_mbps,
+        evaluate_threshold_metrics,
+        pattern_streams,
+        scheduled_episodes,
+    )
     from adaptive_monitoring.topology import AdaptiveTopo
 except ImportError:
-    from logic import aggregate_iperf_logs, compute_sampler_throughput_mbps
+    from logic import (
+        ALL_PATTERNS,
+        CONGESTION_THRESHOLD,
+        aggregate_iperf_logs,
+        compute_sampler_throughput_mbps,
+        evaluate_threshold_metrics,
+        pattern_streams,
+        scheduled_episodes,
+    )
     from topology import AdaptiveTopo
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -82,10 +99,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--strategy", choices=("fixed_0.5", "fixed_1", "fixed_2", "threshold", "adaptive"), required=True)
-    parser.add_argument("--pattern", choices=("stable", "burst", "ramp"), required=True)
+    parser.add_argument("--pattern", choices=ALL_PATTERNS, required=True)
     parser.add_argument("--duration", type=int, default=30)
     parser.add_argument("--capacity-mbps", type=float, default=10.0)
     parser.add_argument("--burst-duration", type=int, default=None)
+    parser.add_argument("--congestion-threshold", type=float, default=CONGESTION_THRESHOLD, help="Fraction of capacity treated as congestion (e.g. 0.60 for 6 Mbps, 0.80 for 8 Mbps)")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed for random_mix traffic schedule")
     parser.add_argument("--gate-only", action="store_true")
     args = parser.parse_args()
     if args.duration < 20 or args.duration > 120:
@@ -94,6 +113,9 @@ def main():
         parser.error("capacity-mbps must be positive")
     if not args.run_id.replace("_", "").replace("-", "").replace(".", "").isalnum():
         parser.error("run-id may contain only letters, digits, underscore, dash, and dot")
+    if not 0.05 < float(args.congestion_threshold) <= 1.0:
+        parser.error("congestion-threshold must be in (0.05, 1.0]")
+    cong_thr = float(args.congestion_threshold)
     cap_mbps = float(args.capacity_mbps)
     cap_bps = cap_mbps * 1000000.0
     output = os.path.join(ROOT, "results", args.run_id)
@@ -110,24 +132,23 @@ def main():
     net = None
     start_wall = datetime.now(timezone.utc).isoformat()
     start_mono = time.monotonic()
-    if args.duration <= 30:
-        burst_time = 10.0
-        burst_len = 8
-        ramp_t1 = 10.0
-        ramp_t2 = 20.0
-    elif args.duration <= 45:
-        burst_time = 15.0
-        burst_len = 8
-        ramp_t1 = 15.0
-        ramp_t2 = 30.0
-    else:
-        burst_time = 20.0
-        burst_len = 10
-        ramp_t1 = 20.0
-        ramp_t2 = 40.0
-    if args.burst_duration is not None:
-        burst_len = max(2, min(args.duration - 2, int(args.burst_duration)))
-    onset = None if args.pattern == "stable" else (burst_time if args.pattern == "burst" else ramp_t2)
+    sched_eps = scheduled_episodes(
+        args.pattern,
+        run_start_ts=0.0,
+        capacity_mbps=cap_mbps,
+        threshold=cong_thr,
+        duration_sec=float(args.duration),
+        burst_duration=args.burst_duration,
+        seed=args.seed,
+    )
+    onset = sched_eps[0][0] if sched_eps else None
+    streams = pattern_streams(
+        args.pattern,
+        duration_sec=float(args.duration),
+        capacity_mbps=cap_mbps,
+        burst_duration=args.burst_duration,
+        seed=args.seed,
+    )
     # Put controller into warmup state while Mininet boots and installs flows
     warmup_config = {"run_id": None, "status": "warmup"}
     with open(CONFIG, "w") as stream:
@@ -172,8 +193,8 @@ def main():
         for host_name in ("h1", "h2", "h3", "h4"):
             net.get(host_name).cmd("killall -9 iperf3 ping hping3 2>/dev/null || true")
 
-        # Start iPerf3 servers on h3: 5201 (baseline), 5202 (ramp stage 2), 5203 (burst / ramp stage 3)
-        for port in ("5201", "5202", "5203"):
+        # Start iPerf3 servers on h3 across ports 5201..5206 for segmented/incast/mice traffic
+        for port in ("5201", "5202", "5203", "5204", "5205", "5206"):
             handles.append(net.get("h3").popen(["iperf3", "-s", "-p", port]))
         time.sleep(1.0)
 
@@ -196,7 +217,10 @@ def main():
             "strategy": args.strategy,
             "pattern": args.pattern,
             "capacity_mbps": cap_mbps,
-            "burst_duration_sec": burst_len,
+            "congestion_threshold": cong_thr,
+            "seed": args.seed,
+            "scheduled_streams": streams,
+            "burst_duration_sec": args.burst_duration if args.burst_duration is not None else 8,
             "status": "running",
             "start_mono": base_start,
             "start_wall": start_wall
@@ -213,49 +237,34 @@ def main():
             last = base_start
             current = net.get("h1")
 
-            iperf_base_log = open(os.path.join(output, "iperf_baseline.log"), "w")
-            handles.append(iperf_base_log)
-            iperf_burst_log = open(os.path.join(output, "iperf_burst.log"), "w")
-            handles.append(iperf_burst_log)
-            iperf_ramp_log = open(os.path.join(output, "iperf_ramp.log"), "w")
-            handles.append(iperf_ramp_log)
+            iperf_logs = []
+            launched = [False] * len(streams)
 
-            def launch(rate, seconds, port=5201, out_file=iperf_base_log):
-                command = ["iperf3", "-c", "10.0.0.3", "-u", "-b", "%gM" % rate, "-t", str(seconds), "-p", str(port), "-l", "1400"]
-                p = current.popen(command, stdout=out_file, stderr=out_file)
+            def launch_stream(spec, seconds, out_file):
+                command = [
+                    "iperf3", "-c", "10.0.0.3", "-u",
+                    "-b", "%gM" % spec["rate_mbps"],
+                    "-t", str(seconds),
+                    "-p", str(spec["port"]),
+                    "-l", "1400",
+                ]
+                p = net.get(spec["host"]).popen(command, stdout=out_file, stderr=out_file)
                 handles.append(p)
                 return p
-
-            # Baseline traffic: 20% for ramp, 30% for stable/burst
-            base_rate = round((0.2 if args.pattern == "ramp" else 0.3) * cap_mbps, 2)
-            burst_rate = round(0.7 * cap_mbps, 2)
-            ramp_rate2 = round(0.4 * cap_mbps, 2)
-            ramp_rate3 = round(0.3 * cap_mbps, 2)
-            launch(base_rate, max(1, args.duration - 1), port=5201, out_file=iperf_base_log)
-
-            burst_launched = False
-            ramp_stage2_launched = False
-            ramp_stage3_launched = False
 
             last_flush = time.monotonic()
             while time.monotonic() - base_start < args.duration:
                 elapsed = time.monotonic() - base_start
-                # Burst: +70% on secondary port 5203 (Total = 100% bottleneck saturation)
-                if args.pattern == "burst" and not burst_launched and elapsed >= burst_time:
-                    launch(burst_rate, min(burst_len, max(1, int(args.duration - elapsed - 1))), port=5203, out_file=iperf_burst_log)
-                    burst_launched = True
-
-                # Ramp Stage 2: +40% on port 5202 at t=ramp_t1 (Total = 60% warning threshold)
-                if args.pattern == "ramp" and not ramp_stage2_launched and elapsed >= ramp_t1:
-                    rem = max(1, int(args.duration - elapsed - 1))
-                    launch(ramp_rate2, rem, port=5202, out_file=iperf_ramp_log)
-                    ramp_stage2_launched = True
-
-                # Ramp Stage 3: +30% on port 5203 at t=ramp_t2 (Total = 90% congestion saturation)
-                if args.pattern == "ramp" and not ramp_stage3_launched and elapsed >= ramp_t2:
-                    rem = max(1, int(args.duration - elapsed - 1))
-                    launch(ramp_rate3, rem, port=5203, out_file=iperf_burst_log)
-                    ramp_stage3_launched = True
+                for idx, spec in enumerate(streams):
+                    if not launched[idx] and elapsed >= spec["start_sec"]:
+                        seg_sec = max(1, int(round(spec["end_sec"] - elapsed)))
+                        rem_cap = max(1, int(args.duration - elapsed - 0.5))
+                        log_name = "iperf_%02d_%s.log" % (idx, spec["role"])
+                        lfh = open(os.path.join(output, log_name), "w")
+                        handles.append(lfh)
+                        iperf_logs.append(lfh)
+                        launch_stream(spec, min(seg_sec, rem_cap), lfh)
+                        launched[idx] = True
 
                 now = time.monotonic()
                 if now - last >= 0.1:
@@ -270,7 +279,7 @@ def main():
 
         # Allow iperf3 clients to finish writing final receiver summaries
         time.sleep(1.0)
-        for fh in (iperf_base_log, iperf_burst_log, iperf_ramp_log):
+        for fh in iperf_logs:
             try:
                 fh.flush()
             except Exception:
@@ -303,17 +312,20 @@ def main():
         total_requests = 0
         total_replies = 0
         cpu_seconds = 0.0
+        ctrl_rows = []
+        sampler_rows = []
         ctrl_csv = os.path.join(output, "controller_samples.csv")
         if os.path.isfile(ctrl_csv):
             try:
                 with open(ctrl_csv, "r") as cf:
                     reader = csv.DictReader(cf)
                     for row in reader:
+                        ctrl_rows.append(row)
                         total_requests = int(row.get("stats_requests", 0))
                         total_replies = int(row.get("stats_replies", 0))
                         cpu_seconds = float(row.get("cpu_seconds", 0.0))
                         u = float(row.get("utilization", 0.0))
-                        if detected_sec is None and u >= 0.80:
+                        if detected_sec is None and u >= cong_thr:
                             detected_sec = float(row.get("elapsed_sec", 0.0))
             except Exception:
                 pass
@@ -326,22 +338,25 @@ def main():
                 with open(sampler_csv_path, "r") as sf:
                     s_reader = csv.DictReader(sf)
                     for s_row in s_reader:
-                        if float(s_row.get("utilization_100ms", 0.0)) >= 0.80:
+                        sampler_rows.append(s_row)
+                        if observed_onset_sec is None and float(s_row.get("utilization_100ms", 0.0)) >= cong_thr:
                             observed_onset_sec = float(s_row.get("elapsed_sec", 0.0))
-                            break
             except Exception:
                 pass
 
-        # Parse achieved throughput and UDP loss from iperf3 logs
+        threshold_eval = {
+            "0.60": evaluate_threshold_metrics(ctrl_rows, sampler_rows, threshold=0.60),
+            "0.80": evaluate_threshold_metrics(ctrl_rows, sampler_rows, threshold=0.80),
+        }
+
+        # Parse achieved throughput and UDP loss across all iperf3 segment logs
         iperf_contents = []
-        for lname in ("iperf_baseline.log", "iperf_burst.log", "iperf_ramp.log"):
-            lpath = os.path.join(output, lname)
-            if os.path.isfile(lpath):
-                try:
-                    with open(lpath, "r") as lf:
-                        iperf_contents.append(lf.read())
-                except Exception:
-                    pass
+        for lpath in sorted(glob.glob(os.path.join(output, "iperf_*.log"))):
+            try:
+                with open(lpath, "r") as lf:
+                    iperf_contents.append(lf.read())
+            except Exception:
+                pass
         iperf_agg = aggregate_iperf_logs(iperf_contents, duration_sec=float(args.duration))
         throughput_mbps = iperf_agg.get("throughput_mbps")
         if throughput_mbps is None:
@@ -359,11 +374,14 @@ def main():
             "pattern": args.pattern,
             "duration_sec": args.duration,
             "capacity_mbps": cap_mbps,
-            "burst_duration_sec": burst_len,
+            "congestion_threshold": cong_thr,
+            "seed": args.seed,
+            "scheduled_streams": streams,
+            "burst_duration_sec": args.burst_duration if args.burst_duration is not None else 8,
             "start_utc": start_wall,
             "scheduled_onset_sec": onset,
             "observed_onset_sec": observed_onset_sec,
-            "attack_stop_sec": (30.0 if args.pattern == "burst" else args.duration if args.pattern == "ramp" else None),
+            "attack_stop_sec": (sched_eps[-1][1] if sched_eps else None),
             "bottleneck": "s2-eth2",
             "controller_samples": "controller_samples.csv",
             "sampler_samples": "sampler_100ms.csv",
@@ -382,6 +400,7 @@ def main():
                 "iperf_loss_pct": iperf_loss_pct,
                 "ping_loss_pct": ping_loss_pct,
                 "ping_avg_rtt_ms": ping_avg_rtt_ms,
+                "threshold_eval": threshold_eval,
             }
         }
         with open(os.path.join(output, "manifest.json"), "w") as stream:
