@@ -73,7 +73,8 @@ ddos-attack-detection-mitigation/
 │   ├── run_experiment.py           # Single-cell experiment runner with 100ms kernel sampler
 │   ├── run_matrix.py               # Automated matrix executor (--full, --repeats, --sweep, --all-patterns)
 │   ├── plot_results.py             # Publication figure & summary generator (--threshold, timelines)
-│   ├── plots/                      # Generated publication figures (.png) and summary (.md)
+│   ├── plots/                      # Core N=3 publication figures (.png) and summary (.md)
+│   ├── plots3/                     # Extended 4-pattern (incl. random_mix) & per-pattern timelines
 │   └── tests/                      # Unit tests for adaptation & multi-threshold logic
 ├── controller/                     # Track 1 & Track 3: Ryu Controller Applications
 │   ├── ddos_detector.py            # Live ML DDoS detector, DROP mitigator & Track 3 urgency fusion

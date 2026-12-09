@@ -129,7 +129,6 @@ mid_sem/
 # Temporary, staging, and generated mirror bundles
 Evaluations/
 adaptive_monitoring/plots2/
-adaptive_monitoring/plots3/
 adaptive_monitoring/results/
 artifacts/iot_adaptive*/*/controller_samples.csv
 artifacts/iot_adaptive*/*/flow_predictions.csv
